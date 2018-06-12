@@ -2584,7 +2584,7 @@ bool has_usable_swap(void)
 	return ret;
 }
 
-SYSCALL_DEFINE1(swapoff, const char __user *, specialfile)
+int ksys_swapoff(const char __user * specialfile)
 {
 	struct swap_info_struct *p = NULL;
 	unsigned char *swap_map;
@@ -2748,6 +2748,11 @@ out_dput:
 out:
 	putname(pathname);
 	return err;
+}
+
+SYSCALL_DEFINE1(swapoff, const char __user *, specialfile)
+{
+	return ksys_swapoff(specialfile);
 }
 
 #ifdef CONFIG_PROC_FS
@@ -3149,7 +3154,7 @@ static bool swap_discardable(struct swap_info_struct *si)
 	return true;
 }
 
-SYSCALL_DEFINE2(swapon, const char __user *, specialfile, int, swap_flags)
+int ksys_swapon(const char __user * specialfile, int swap_flags)
 {
 	struct swap_info_struct *p;
 	struct filename *name;
@@ -3385,6 +3390,11 @@ out:
 	if (!error)
 		enable_swap_slots_cache();
 	return error;
+}
+
+SYSCALL_DEFINE2(swapon, const char __user *, specialfile, int, swap_flags)
+{
+	return ksys_swapon(specialfile, swap_flags);
 }
 
 void si_swapinfo(struct sysinfo *val)

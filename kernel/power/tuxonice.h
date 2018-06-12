@@ -211,8 +211,6 @@ extern void copyback_post(void);
 extern int toi_hibernate(void);
 extern unsigned long extra_pd1_pages_used;
 
-#define SECTOR_SIZE 512
-
 extern void toi_early_boot_message(int can_erase_image, int default_answer,
     char *warning_reason, ...);
 

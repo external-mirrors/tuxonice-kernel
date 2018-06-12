@@ -110,13 +110,13 @@ char toi_wait_for_keypress_dev_console(int timeout)
   /* We should be guaranteed /dev/console exists after populate_rootfs()
    * in init/main.c.
    */
-  fd = sys_open("/dev/console", O_RDONLY, 0);
+  fd = ksys_open("/dev/console", O_RDONLY, 0);
   if (fd < 0) {
     printk(KERN_INFO "Couldn't open /dev/console.\n");
     return key;
   }
 
-  if (sys_ioctl(fd, TCGETS, (long)&t) < 0)
+  if (ksys_ioctl(fd, TCGETS, (long)&t) < 0)
     goto out_close;
 
   memcpy(&t_backup, &t, sizeof(t));
@@ -133,7 +133,7 @@ new_timeout:
 
   t.c_cc[VTIME] = this_timeout;
 
-  if (sys_ioctl(fd, TCSETS, (long)&t) < 0)
+  if (ksys_ioctl(fd, TCSETS, (long)&t) < 0)
     goto out_restore;
 
   if (current->flags & PF_KTHREAD) {
@@ -142,7 +142,7 @@ new_timeout:
   }
 
   while (1) {
-    if (sys_read(fd, &key, 1) <= 0) {
+    if (ksys_read(fd, &key, 1) <= 0) {
       if (timeout)
         goto new_timeout;
       key = '\0';
@@ -163,9 +163,9 @@ new_timeout:
   }
 
 out_restore:
-  sys_ioctl(fd, TCSETS, (long)&t_backup);
+  ksys_ioctl(fd, TCSETS, (long)&t_backup);
 out_close:
-  sys_close(fd);
+  ksys_close(fd);
 
   return key;
 }
