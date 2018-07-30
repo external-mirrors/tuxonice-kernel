@@ -81,6 +81,8 @@ static inline struct fw_priv *to_fw_priv(struct kref *ref)
 	return container_of(ref, struct fw_priv, ref);
 }
 
+extern int trap_non_toi_io;
+
 #define	FW_LOADER_NO_CACHE	0
 #define	FW_LOADER_START_CACHE	1
 
@@ -498,6 +500,10 @@ _request_firmware_prepare(struct firmware **firmware_p, const char *name,
 	struct firmware *firmware;
 	struct fw_priv *fw_priv;
 	int ret;
+
+	while (unlikely(trap_non_toi_io)) {
+		try_to_freeze();
+	}
 
 	*firmware_p = firmware = kzalloc(sizeof(*firmware), GFP_KERNEL);
 	if (!firmware) {

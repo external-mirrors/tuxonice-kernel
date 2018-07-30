@@ -672,7 +672,9 @@ top:
       else {
         toi_message(TOI_IO, TOI_VERBOSE, 0,
             "Resaved %ld.", write_pfn);
+	mutex_lock(&io_mutex);
         memory_bm_clear_bit(io_map, smp_processor_id(), write_pfn);
+	mutex_unlock(&io_mutex);
       }
     }
 

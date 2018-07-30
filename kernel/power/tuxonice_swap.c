@@ -58,7 +58,7 @@ static void enable_swapfile(void)
 
   if (swapfilename[0]) {
     /* Attempt to swap on with maximum priority */
-    activateswapresult = sys_swapon(swapfilename, 0xFFFF);
+    activateswapresult = ksys_swapon(swapfilename, 0xFFFF);
     if (activateswapresult && activateswapresult != -EBUSY)
       printk(KERN_ERR "TuxOnIce: The swapfile/partition "
           "specified by /sys/power/tuxonice/swap/swapfile"
@@ -81,7 +81,7 @@ static void disable_swapfile(void)
   if (!toi_swapon_status)
     return;
 
-  sys_swapoff(swapfilename);
+  ksys_swapoff(swapfilename);
   toi_swapon_status = 0;
 }
 

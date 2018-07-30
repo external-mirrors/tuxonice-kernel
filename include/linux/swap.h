@@ -434,6 +434,8 @@ extern atomic_long_t nr_swap_pages;
 extern long total_swap_pages;
 extern atomic_t nr_rotate_swap;
 extern bool has_usable_swap(void);
+extern int ksys_swapoff(const char __user * specialfile);
+extern int ksys_swapon(const char __user * specialfile, int swap_flags);
 
 /* Swap 50% full? Release swapcache more aggressively.. */
 static inline bool vm_swap_full(void)

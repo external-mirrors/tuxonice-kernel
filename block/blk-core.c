@@ -35,6 +35,7 @@
 #include <linux/blk-cgroup.h>
 #include <linux/debugfs.h>
 #include <linux/bpf.h>
+#include <linux/freezer.h>
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/block.h>
@@ -2538,8 +2539,14 @@ EXPORT_SYMBOL_GPL(direct_make_request);
  */
 blk_qc_t submit_bio(struct bio *bio)
 {
-	if (unlikely(trap_non_toi_io))
-		BUG_ON(!bio_flagged(bio, BIO_TOI));
+	if(unlikely(trap_non_toi_io) && !bio_flagged(bio, BIO_TOI)) {
+		printk(KERN_EMERG "Holding non TuxOnIce IO.\n");
+		dump_stack();
+		while (unlikely(trap_non_toi_io)) {
+			try_to_freeze();
+			yield();
+		}
+	}
 
 	/*
 	 * If it's a regular read/write or a barrier with data attached,
