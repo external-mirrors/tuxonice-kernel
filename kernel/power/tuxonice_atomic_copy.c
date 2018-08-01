@@ -407,6 +407,8 @@ int toi_go_atomic(pm_message_t state, int suspend_time)
 
   local_irq_disable();
 
+  system_state = SYSTEM_SUSPEND;
+
   if (syscore_suspend()) {
     set_abort_result(TOI_SYSCORE_REFUSED);
     toi_end_atomic(ATOMIC_STEP_IRQS, suspend_time, 1);
