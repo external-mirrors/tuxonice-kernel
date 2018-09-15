@@ -273,7 +273,7 @@ int bdev_matches_key(struct block_device *bdev, const char *key)
 	return result;
 }
 
-/* 
+/*
  * part_matches_fs_info - Does the given partition match the details given?
  *
  * Returns a score saying how good the match is.

@@ -72,7 +72,6 @@ enum {
   TOI_POST_RESUME_BREAKPOINT,
   TOI_NO_READAHEAD,
   TOI_TRACE_DEBUG_ON,
-  TOI_INCREMENTAL_IMAGE,
 };
 
 extern unsigned long toi_bootflags_mask;
@@ -233,26 +232,8 @@ extern int toi_trace_index;
   } while(0)
 
 #ifdef CONFIG_TOI_KEEP_IMAGE
-#define toi_keeping_image (test_action_state(TOI_KEEP_IMAGE) || test_action_state(TOI_INCREMENTAL_IMAGE))
+#define toi_keeping_image (test_action_state(TOI_KEEP_IMAGE))
 #else
 #define toi_keeping_image (0)
-#endif
-
-#ifdef CONFIG_TOI_INCREMENTAL
-extern void toi_reset_dirtiness_one(unsigned long pfn, int verbose);
-extern int toi_reset_dirtiness(int verbose);
-extern void toi_cbw_write(void);
-extern void toi_cbw_restore(void);
-extern int toi_allocate_cbw_data(void);
-extern void toi_free_cbw_data(void);
-extern int toi_cbw_init(void);
-extern void toi_mark_tasks_cbw(void);
-#else
-static inline int toi_reset_dirtiness(int verbose) { return 0; }
-#define toi_cbw_write() do { } while(0)
-#define toi_cbw_restore() do { } while(0)
-#define toi_allocate_cbw_data() do { } while(0)
-#define toi_free_cbw_data() do { } while(0)
-static inline int toi_cbw_init(void) { return 0; }
 #endif
 #endif

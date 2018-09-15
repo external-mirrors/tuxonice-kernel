@@ -112,9 +112,6 @@ void copyback_post(void)
    * wakeup when they are ready to use the computer again.
    */
   toi_check_resleep();
-
-  if (test_action_state(TOI_INCREMENTAL_IMAGE))
-    toi_reset_dirtiness(1);
 }
 
 /**
