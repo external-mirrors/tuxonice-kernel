@@ -1,0 +1,7 @@
+config KGDBOE
+	tristate "KGDB over ethernet"
+	depends on KGDB
+	default y
+	---help---
+	  Build KGDB over ethernet support.
+
