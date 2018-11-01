@@ -13,7 +13,6 @@
 #define KERNEL_POWER_TOI_H
 
 #include <linux/delay.h>
-#include <linux/bootmem.h>
 #include <linux/suspend.h>
 #include <linux/fs.h>
 #include <asm/setup.h>
