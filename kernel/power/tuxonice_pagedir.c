@@ -15,7 +15,6 @@
 
 #include <linux/suspend.h>
 #include <linux/highmem.h>
-#include <linux/bootmem.h>
 #include <linux/hardirq.h>
 #include <linux/sched.h>
 #include <linux/cpu.h>
