@@ -24,6 +24,7 @@
 #include <linux/fs_uuid.h>
 #include <linux/kmod.h>
 #include <asm/tlbflush.h>
+#include <uapi/linux/mount.h>
 
 #include "tuxonice.h"
 #include "tuxonice_modules.h"
