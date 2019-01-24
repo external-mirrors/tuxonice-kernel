@@ -123,7 +123,7 @@ int toi_attempt_to_parse_resume_device(int quiet)
       continue;
 
     result = thisAllocator->parse_sig_location(
-        resume_file, (toiNumAllocators == 1),
+        toi_resume_file, (toiNumAllocators == 1),
         quiet);
 
     switch (result) {
@@ -164,10 +164,10 @@ void save_restore_alt_param(int replace, int quiet)
 
   if (replace) {
     toi_state_save = toi_state;
-    strcpy(resume_param_save, resume_file);
-    strcpy(resume_file, alt_resume_param);
+    strcpy(resume_param_save, toi_resume_file);
+    strcpy(toi_resume_file, alt_resume_param);
   } else {
-    strcpy(resume_file, resume_param_save);
+    strcpy(toi_resume_file, resume_param_save);
     toi_state = toi_state_save;
   }
   toi_attempt_to_parse_resume_device(quiet);

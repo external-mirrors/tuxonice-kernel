@@ -863,9 +863,9 @@ static int do_load_atomic_copy(void)
     return 1;
   }
 
-  if (!resume_file[0])
+  if (!toi_resume_file[0])
     printk(KERN_WARNING "TuxOnIce: "
-        "You need to use a resume= command line parameter to "
+        "You need to use a toi_resume= command line parameter to "
         "tell TuxOnIce where to look for an image.\n");
 
   toi_activate_storage(0);
@@ -1212,7 +1212,7 @@ static struct toi_sysfs_data sysfs_params[] = {
       &extra_pd1_pages_allowance, 0, LONG_MAX, 0),
   SYSFS_CUSTOM("image_exists", SYSFS_RW, image_exists_read,
       image_exists_write, SYSFS_NEEDS_SM_FOR_BOTH, NULL),
-  SYSFS_STRING("resume", SYSFS_RW, resume_file, 255,
+  SYSFS_STRING("resume", SYSFS_RW, toi_resume_file, 255,
       SYSFS_NEEDS_SM_FOR_WRITE,
       attempt_to_parse_resume_device2),
   SYSFS_STRING("alt_resume_param", SYSFS_RW, alt_resume_param, 255,

@@ -42,7 +42,7 @@ extern char *check_image_kernel(struct swsusp_info *info);
 #endif /* CONFIG_ARCH_HIBERNATION_HEADER */
 extern int init_header(struct swsusp_info *info);
 
-extern char resume_file[256];
+extern char resume_file[256], toi_resume_file[256];
 extern int hibernate_resume_nonboot_cpu_disable(void);
 
 /*

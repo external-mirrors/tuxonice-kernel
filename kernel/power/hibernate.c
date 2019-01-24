@@ -43,6 +43,7 @@ static int nohibernate;
 static int resume_wait;
 static unsigned int resume_delay;
 char resume_file[256] = CONFIG_PM_STD_PARTITION;
+char toi_resume_file[256] = CONFIG_PM_STD_PARTITION;
 dev_t swsusp_resume_device;
 sector_t swsusp_resume_block;
 __visible int in_suspend __nosavedata;
@@ -1237,6 +1238,14 @@ static int __init nohibernate_setup(char *str)
 	return 1;
 }
 
+static int __init toi_resume_setup(char *str)
+{
+	if (noresume)
+		return 1;
+
+	strncpy( toi_resume_file, str, 255 );
+	return 1;
+}
 __setup("noresume", noresume_setup);
 __setup("resume_offset=", resume_offset_setup);
 __setup("resume=", resume_setup);
@@ -1244,3 +1253,4 @@ __setup("hibernate=", hibernate_setup);
 __setup("resumewait", resumewait_setup);
 __setup("resumedelay=", resumedelay_setup);
 __setup("nohibernate", nohibernate_setup);
+__setup("toi_resume=", toi_resume_setup);

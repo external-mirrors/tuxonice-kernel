@@ -422,7 +422,7 @@ static void test_toi_file_target(void)
   fs_info = fs_info_from_block_dev(toi_file_target_bdev);
   if (!fs_info || IS_ERR(fs_info)) {
     bdevname(toi_file_target_bdev, buf);
-    sprintf(resume_file, "/dev/%s:%llu", buf,
+    sprintf(toi_resume_file, "/dev/%s:%llu", buf,
         (unsigned long long) sector);
   } else {
     int i;
@@ -434,7 +434,7 @@ static void test_toi_file_target(void)
       buf[2 * i + 1] = buf[3 * i + 1];
     }
     buf[32] = 0;
-    sprintf(resume_file, "UUID=%s:0x%llx", buf,
+    sprintf(toi_resume_file, "UUID=%s:0x%llx", buf,
         (unsigned long long) sector);
     free_fs_info(fs_info);
   }

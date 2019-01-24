@@ -378,11 +378,11 @@ int toi_bio_scan_for_image(int quiet)
 
     if (result == 1) {
       /* Got one! */
-      strcpy(resume_file, name);
+      strcpy(toi_resume_file, name);
       next_bdev_of_type(bdev, NULL);
       if (!quiet)
         printk(KERN_DEBUG " ==> Image found on %s.\n",
-            resume_file);
+            toi_resume_file);
       return 1;
     }
     forget_signature_page();
@@ -390,7 +390,7 @@ int toi_bio_scan_for_image(int quiet)
 
   if (!quiet)
     printk(KERN_DEBUG "TuxOnIce scan: No image found.\n");
-  strcpy(resume_file, default_name);
+  strcpy(toi_resume_file, default_name);
   return 0;
 }
 
