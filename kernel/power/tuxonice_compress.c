@@ -1,7 +1,7 @@
 /*
  * kernel/power/compression.c
  *
- * Copyright (C) 2003-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2003-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * This file is released under the GPLv2.
  *

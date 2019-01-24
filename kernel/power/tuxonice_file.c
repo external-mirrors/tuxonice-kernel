@@ -1,7 +1,7 @@
 /*
  * kernel/power/tuxonice_file.c
  *
- * Copyright (C) 2005-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2005-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * Distributed under GPLv2.
  *
