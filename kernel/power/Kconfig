@@ -106,10 +106,7 @@ menuconfig TOI_CORE
 	depends on HIBERNATION
 	default y
 	---help---
-	  TuxOnIce is the 'new and improved' suspend support.
-
-	  See the TuxOnIce home page (tuxonice.net)
-	  for FAQs, HOWTOs and other documentation.
+	  TuxOnIce is an enhanced hibernation implementation.
 
 	comment "Image Storage (you need at least one allocator)"
 		depends on TOI_CORE
