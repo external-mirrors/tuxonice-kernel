@@ -43,14 +43,14 @@ char alt_resume_param[256];
 /* Version read from image header at resume */
 static int toi_image_header_version;
 
-#define read_if_version(VERS, VAR, DESC, ERR_ACT) do {                                        \
-  if (likely(toi_image_header_version >= VERS))                                \
-  if (toiActiveAllocator->rw_header_chunk(READ, NULL,                \
-        (char *) &VAR, sizeof(VAR))) {                \
-    abort_hibernate(TOI_FAILED_IO, "Failed to read DESC.");        \
-    ERR_ACT;                                        \
-  }                                                                \
-} while(0)                                                                        \
+#define read_if_version(VERS, VAR, DESC, ERR_ACT) do {       \
+  if (likely(toi_image_header_version >= VERS))              \
+  if (toiActiveAllocator->rw_header_chunk(READ, NULL,        \
+        (char *) &VAR, sizeof(VAR))) {                       \
+    abort_hibernate(TOI_FAILED_IO, "Failed to read DESC.");  \
+    ERR_ACT;                                                 \
+  }                                                          \
+} while(0)
 
 /* Variables shared between threads and updated under the mutex */
 static int io_write, io_finish_at, io_base, io_barmax, io_pageset, io_result;
@@ -1228,7 +1228,7 @@ static int read_module_configs(void)
   return 0;
 }
 
-static inline int save_fs_info(struct fs_info *fs, struct block_device *bdev)
+static inline int save_fs_info(struct fs_info *fs)
 {
   return (!fs || IS_ERR(fs) || !fs->last_mount_size) ? 0 : 1;
 }
@@ -1247,7 +1247,7 @@ int fs_info_space_needed(int reset)
         continue;
 
       fs = fs_info_from_block_dev(sb->s_bdev);
-      if (save_fs_info(fs, sb->s_bdev))
+      if (save_fs_info(fs))
         result += 16 + sizeof(dev_t) + sizeof(int) +
           fs->last_mount_size;
       free_fs_info(fs);
@@ -1257,72 +1257,125 @@ int fs_info_space_needed(int reset)
   return result;
 }
 
-static int fs_info_num_to_save(void)
+static int toi_fs_get_count(bool to_save)
 {
   const struct super_block *sb;
-  int to_save = 0;
+  int count = 0;
 
   list_for_each_entry(sb, &super_blocks, s_list) {
     struct fs_info *fs;
 
-    if (!sb->s_bdev)
+    if (!to_save) {
+      count++;
       continue;
+    }
+
+    if (!sb->s_bdev) {
+      continue;
+    }
 
     fs = fs_info_from_block_dev(sb->s_bdev);
-    if (save_fs_info(fs, sb->s_bdev))
-      to_save++;
+    if (!fs) {
+      continue;
+    }
+
+    if (save_fs_info(fs)) {
+      count++;
+    }
+
     free_fs_info(fs);
   }
 
-  return to_save;
+  return count;
+}
+
+struct fs_info* toi_fs_info;
+int toi_fs_count;
+
+void toi_fs_info_preload(void) {
+  const struct super_block *sb;
+  int index = 0;
+
+  toi_fs_count = toi_fs_get_count(true);
+
+  BUG_ON(toi_fs_info);
+
+  toi_fs_info = toi_kzalloc(41, toi_fs_count * sizeof(struct fs_info), GFP_KERNEL | __GFP_NOFAIL);
+
+  list_for_each_entry(sb, &super_blocks, s_list) {
+    struct fs_info *returned_info;
+
+    if (!sb->s_bdev) {
+      continue;
+    }
+
+    returned_info = fs_info_from_block_dev(sb->s_bdev);
+
+    if (!returned_info) {
+        continue;
+    }
+
+    if (save_fs_info(returned_info)) {
+      memcpy(&toi_fs_info[index], returned_info, sizeof(struct fs_info));
+      index++;
+    }
+
+    kfree(returned_info);
+  }
+}
+
+void toi_fs_info_free_preload(void) {
+  if (!toi_fs_info) {
+    return;
+  }
+
+  toi_kfree(41, toi_fs_info, toi_fs_count * sizeof(struct fs_info));
+  toi_fs_info = NULL;
 }
 
 static int fs_info_save(void)
 {
-  const struct super_block *sb;
-  int to_save = fs_info_num_to_save();
+  struct fs_info *fs;
+  int i;
 
-  if (toiActiveAllocator->rw_header_chunk(WRITE, NULL, (char *) &to_save,
+  if (toiActiveAllocator->rw_header_chunk(WRITE, NULL, (char *) &toi_fs_count,
         sizeof(int))) {
     abort_hibernate(TOI_FAILED_IO, "Failed to write num fs_info"
         " to save.");
     return -EIO;
   }
 
-  list_for_each_entry(sb, &super_blocks, s_list) {
-    struct fs_info *fs;
+  for (i=0; i < toi_fs_count; i++) {
 
-    if (!sb->s_bdev)
-      continue;
+    fs = &toi_fs_info[i];
 
-    fs = fs_info_from_block_dev(sb->s_bdev);
-    if (save_fs_info(fs, sb->s_bdev)) {
-      if (toiActiveAllocator->rw_header_chunk(WRITE, NULL,
-            &fs->uuid[0], 16)) {
-        abort_hibernate(TOI_FAILED_IO, "Failed to "
-            "write uuid.");
-        return -EIO;
-      }
-      if (toiActiveAllocator->rw_header_chunk(WRITE, NULL,
-            (char *) &fs->dev_t, sizeof(dev_t))) {
-        abort_hibernate(TOI_FAILED_IO, "Failed to "
-            "write dev_t.");
-        return -EIO;
-      }
-      if (toiActiveAllocator->rw_header_chunk(WRITE, NULL,
-            (char *) &fs->last_mount_size, sizeof(int))) {
-        abort_hibernate(TOI_FAILED_IO, "Failed to "
-            "write last mount length.");
-        return -EIO;
-      }
-      if (toiActiveAllocator->rw_header_chunk(WRITE, NULL,
-            fs->last_mount, fs->last_mount_size)) {
-        abort_hibernate(TOI_FAILED_IO, "Failed to "
-            "write uuid.");
-        return -EIO;
-      }
+    if (toiActiveAllocator->rw_header_chunk(WRITE, NULL,
+          &fs->uuid[0], 16)) {
+      abort_hibernate(TOI_FAILED_IO, "Failed to "
+          "write uuid.");
+      return -EIO;
     }
-    free_fs_info(fs);
+
+    if (toiActiveAllocator->rw_header_chunk(WRITE, NULL,
+          (char *) &fs->dev_t, sizeof(dev_t))) {
+      abort_hibernate(TOI_FAILED_IO, "Failed to "
+          "write dev_t.");
+      return -EIO;
+    }
+
+    if (toiActiveAllocator->rw_header_chunk(WRITE, NULL,
+          (char *) &fs->last_mount_size, sizeof(int))) {
+      abort_hibernate(TOI_FAILED_IO, "Failed to "
+          "write last mount length.");
+      return -EIO;
+    }
+
+    if (toiActiveAllocator->rw_header_chunk(WRITE, NULL,
+          fs->last_mount, fs->last_mount_size)) {
+      abort_hibernate(TOI_FAILED_IO, "Failed to "
+          "write uuid.");
+      return -EIO;
+    }
   }
   return 0;
 }
@@ -1354,7 +1407,7 @@ static int fs_info_load_and_check_one(void)
   if (!last_mount)
     return -ENOMEM;
 
-  if (toiActiveAllocator->rw_header_chunk(READ, NULL, last_mount,        ln)) {
+  if (toiActiveAllocator->rw_header_chunk(READ, NULL, last_mount, ln)) {
     abort_hibernate(TOI_FAILED_IO,
         "Failed to read last mount timestamp.");
     result = -EIO;

@@ -14,7 +14,7 @@
 #include "tuxonice_sysfs.h"
 #include "tuxonice.h"
 
-#define TOI_ALLOC_PATHS 41
+#define TOI_ALLOC_PATHS 42
 
 static DEFINE_MUTEX(toi_alloc_mutex);
 
@@ -71,6 +71,7 @@ static char *toi_alloc_desc[TOI_ALLOC_PATHS] = {
   "setting swap signature",
   "block i/o bdev struct",
   "copy before write", /* 40 */
+  "superblock_info",
 };
 
 #define MIGHT_FAIL(FAIL_NUM, FAIL_VAL) \
@@ -112,8 +113,11 @@ static void free_update_stats(int fail_num, int size)
   BUG_ON(fail_num >= TOI_ALLOC_PATHS);
   atomic_inc(&toi_free_count[fail_num]);
   if (unlikely(atomic_read(&toi_free_count[fail_num]) >
-        atomic_read(&toi_alloc_count[fail_num])))
+        atomic_read(&toi_alloc_count[fail_num]))) {
+    printk(KERN_DEBUG "More frees (%d) than allocs (%d) for fail_num %d.",
+        atomic_read(&toi_free_count[fail_num]), atomic_read(&toi_alloc_count[fail_num]), fail_num);
     dump_stack();
+  }
   if (unlikely(test_action_state(TOI_GET_MAX_MEM_ALLOCD))) {
     mutex_lock(&toi_alloc_mutex);
     cur_allocd -= size;
