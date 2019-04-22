@@ -436,8 +436,10 @@ struct fs_info *fs_info_from_block_dev(struct block_device *bdev)
 					__free_page(uuid_data_page);
 				}
 				uuid_data_page = read_bdev_page(bdev, uuid_pg_num);
-				if (!uuid_data_page)
+				if (!uuid_data_page) {
+                                        kfree(fs_info);
 					continue;
+                                }
 				uuid_data = kmap(uuid_data_page);
 			}
 		}

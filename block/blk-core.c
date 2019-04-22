@@ -1168,8 +1168,12 @@ EXPORT_SYMBOL_GPL(direct_make_request);
  */
 blk_qc_t submit_bio(struct bio *bio)
 {
-	if (unlikely(trap_non_toi_io))
-		BUG_ON(!bio_flagged(bio, BIO_TOI));
+	if (unlikely(trap_non_toi_io && !bio_flagged(bio, BIO_TOI))) {
+                dump_stack();
+                while(trap_non_toi_io) {
+                        ssleep(1);
+                }
+        }
 
 	/*
 	 * If it's a regular read/write or a barrier with data attached,

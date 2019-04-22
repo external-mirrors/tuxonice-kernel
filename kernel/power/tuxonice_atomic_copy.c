@@ -337,7 +337,7 @@ int toi_go_atomic(pm_message_t state, int suspend_time)
 {
   if (suspend_time) {
     pm_suspend_clear_flags();
-    if (platform_begin(1)) {
+    if (platform_begin(0)) {
       set_abort_result(TOI_PLATFORM_PREP_FAILED);
       toi_end_atomic(ATOMIC_STEP_PLATFORM_END, suspend_time, 3);
       return 1;
@@ -382,10 +382,10 @@ int toi_go_atomic(pm_message_t state, int suspend_time)
   }
 
   if (suspend_time) {
-    if (platform_pre_snapshot(1))
+    if (platform_pre_snapshot(0))
       set_abort_result(TOI_PRE_SNAPSHOT_FAILED);
   } else {
-    if (platform_pre_restore(1))
+    if (platform_pre_restore(0))
       set_abort_result(TOI_PRE_RESTORE_FAILED);
   }
 
@@ -436,22 +436,23 @@ void toi_end_atomic(int stage, int suspend_time, int error)
       if (!suspend_time) {
         events_check_enabled = false;
       }
-      platform_leave(1);
+      platform_leave(0);
     case ATOMIC_STEP_SYSCORE_RESUME:
       syscore_resume();
     case ATOMIC_STEP_IRQS:
+      system_state = SYSTEM_RUNNING;
       local_irq_enable();
     case ATOMIC_STEP_CPU_HOTPLUG:
       enable_nonboot_cpus();
     case ATOMIC_STEP_PLATFORM_FINISH:
       if (!suspend_time && error & 2)
-        platform_restore_cleanup(1);
+        platform_restore_cleanup(0);
       else 
-        platform_finish(1);
+        platform_finish(0);
       dpm_resume_start(msg);
     case ATOMIC_STEP_DEVICE_RESUME:
       if (suspend_time && (error & 2))
-        platform_recover(1);
+        platform_recover(0);
       dpm_resume(msg);
       if (!toi_in_suspend()) {
         dpm_resume_end(PMSG_RECOVER);
@@ -463,7 +464,7 @@ void toi_end_atomic(int stage, int suspend_time, int error)
     case ATOMIC_STEP_DPM_COMPLETE:
       dpm_complete(msg);
     case ATOMIC_STEP_PLATFORM_END:
-      platform_end(1);
+      platform_end(0);
 
       toi_prepare_status(DONT_CLEAR_BAR, "Post atomic.");
   }
