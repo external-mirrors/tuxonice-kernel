@@ -586,7 +586,7 @@ static unsigned long status_update(int writing, unsigned long done,
 static int worker_rw_loop(void *data)
 {
   unsigned long data_pfn, write_pfn, next_jiffies = jiffies + HZ / 4,
-                jif_index = 1, start_time = jiffies, thread_num;
+                jif_index = 1, start_time = jiffies, thread_num = 0;
   int result = 0, my_io_index = 0, last_worker;
   struct page *buffer = toi_alloc_page(28, TOI_ATOMIC_GFP);
   cpumask_var_t orig_mask;
