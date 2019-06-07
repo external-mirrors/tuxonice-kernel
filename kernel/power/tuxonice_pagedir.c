@@ -188,7 +188,21 @@ int toi_get_pageset1_load_addresses(void)
       flags &= ~__GFP_HIGHMEM;
 
     page = toi_alloc_page(30, flags);
-    BUG_ON(!page);
+    if (!page) {
+      result = -ENOMEM;
+
+      // Free pages that were allocated already.
+      for (pfn = memory_bm_next_pfn(pageset1_copy_map, 0); pfn != BM_END_OF_MAP;
+          pfn = memory_bm_next_pfn(pageset1_copy_map, 0)) {
+        int is_high;
+        page = pfn_to_page(pfn);
+        is_high = PageHighMem(page);
+
+        toi__free_page(30, page);
+      }
+
+      goto out;
+    }
 
     SetPagePageset1Copy(page);
     is_high = PageHighMem(page);
