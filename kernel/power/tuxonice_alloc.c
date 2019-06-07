@@ -93,10 +93,12 @@ static void alloc_update_stats(int fail_num, void *result, int size)
   }
 
   atomic_inc(&toi_alloc_count[fail_num]);
+
   if (unlikely(test_action_state(TOI_GET_MAX_MEM_ALLOCD))) {
     mutex_lock(&toi_alloc_mutex);
     toi_cur_allocd[fail_num]++;
     cur_allocd += size;
+
     if (unlikely(cur_allocd > max_allocd)) {
       int i;
 
@@ -104,39 +106,57 @@ static void alloc_update_stats(int fail_num, void *result, int size)
         toi_max_allocd[i] = toi_cur_allocd[i];
       max_allocd = cur_allocd;
     }
+
     mutex_unlock(&toi_alloc_mutex);
   }
+
+  if (unlikely(fail_num == toi_trace_allocs)) {
+    printk(KERN_EMERG "Debugging allocation %d.", atomic_read(&toi_alloc_count[fail_num]));
+    dump_stack();
+  }
+
 }
 
 static void free_update_stats(int fail_num, int size)
 {
   BUG_ON(fail_num >= TOI_ALLOC_PATHS);
   atomic_inc(&toi_free_count[fail_num]);
+
   if (unlikely(atomic_read(&toi_free_count[fail_num]) >
         atomic_read(&toi_alloc_count[fail_num]))) {
     printk(KERN_DEBUG "More frees (%d) than allocs (%d) for fail_num %d.",
         atomic_read(&toi_free_count[fail_num]), atomic_read(&toi_alloc_count[fail_num]), fail_num);
     dump_stack();
   }
+
   if (unlikely(test_action_state(TOI_GET_MAX_MEM_ALLOCD))) {
     mutex_lock(&toi_alloc_mutex);
     cur_allocd -= size;
     toi_cur_allocd[fail_num]--;
     mutex_unlock(&toi_alloc_mutex);
   }
+
+  if (unlikely(fail_num == toi_trace_allocs)) {
+    printk(KERN_EMERG "Debugging free %d.", atomic_read(&toi_free_count[fail_num]));
+    dump_stack();
+  }
+
 }
 
 void *toi_kzalloc(int fail_num, size_t size, gfp_t flags)
 {
   void *result;
 
-  if (toi_alloc_ops.enabled)
+  if (toi_alloc_ops.enabled) {
     MIGHT_FAIL(fail_num, NULL);
+  }
+
   result = kzalloc(size, flags);
-  if (toi_alloc_ops.enabled)
+
+  if (toi_alloc_ops.enabled) {
     alloc_update_stats(fail_num, result, size);
-  if (fail_num == toi_trace_allocs)
-    dump_stack();
+  }
+
   return result;
 }
 
@@ -145,14 +165,17 @@ unsigned long toi_get_free_pages(int fail_num, gfp_t mask,
 {
   unsigned long result;
 
-  if (toi_alloc_ops.enabled)
+  if (toi_alloc_ops.enabled) {
     MIGHT_FAIL(fail_num, 0);
+  }
+
   result = __get_free_pages(mask, order);
-  if (toi_alloc_ops.enabled)
+
+  if (toi_alloc_ops.enabled) {
     alloc_update_stats(fail_num, (void *) result,
         PAGE_SIZE << order);
-  if (fail_num == toi_trace_allocs)
-    dump_stack();
+  }
+
   return result;
 }
 
@@ -160,13 +183,16 @@ struct page *toi_alloc_page(int fail_num, gfp_t mask)
 {
   struct page *result;
 
-  if (toi_alloc_ops.enabled)
+  if (toi_alloc_ops.enabled) {
     MIGHT_FAIL(fail_num, NULL);
+  }
+
   result = alloc_page(mask);
-  if (toi_alloc_ops.enabled)
+
+  if (toi_alloc_ops.enabled) {
     alloc_update_stats(fail_num, (void *) result, PAGE_SIZE);
-  if (fail_num == toi_trace_allocs)
-    dump_stack();
+  }
+
   return result;
 }
 
@@ -174,53 +200,56 @@ unsigned long toi_get_zeroed_page(int fail_num, gfp_t mask)
 {
   unsigned long result;
 
-  if (toi_alloc_ops.enabled)
+  if (toi_alloc_ops.enabled) {
     MIGHT_FAIL(fail_num, 0);
+  }
+
   result = get_zeroed_page(mask);
-  if (toi_alloc_ops.enabled)
+
+  if (toi_alloc_ops.enabled) {
     alloc_update_stats(fail_num, (void *) result, PAGE_SIZE);
-  if (fail_num == toi_trace_allocs)
-    dump_stack();
+  }
+
   return result;
 }
 
 void toi_kfree(int fail_num, const void *arg, int size)
 {
-  if (arg && toi_alloc_ops.enabled)
-    free_update_stats(fail_num, size);
 
-  if (fail_num == toi_trace_allocs)
-    dump_stack();
+  if (arg && toi_alloc_ops.enabled) {
+    free_update_stats(fail_num, size);
+  }
+
   kfree(arg);
 }
 
 void toi_free_page(int fail_num, unsigned long virt)
 {
-  if (virt && toi_alloc_ops.enabled)
-    free_update_stats(fail_num, PAGE_SIZE);
 
-  if (fail_num == toi_trace_allocs)
-    dump_stack();
+  if (virt && toi_alloc_ops.enabled) {
+    free_update_stats(fail_num, PAGE_SIZE);
+  }
+
   free_page(virt);
 }
 
 void toi__free_page(int fail_num, struct page *page)
 {
-  if (page && toi_alloc_ops.enabled)
-    free_update_stats(fail_num, PAGE_SIZE);
 
-  if (fail_num == toi_trace_allocs)
-    dump_stack();
+  if (page && toi_alloc_ops.enabled) {
+    free_update_stats(fail_num, PAGE_SIZE);
+  }
+
   __free_page(page);
 }
 
 void toi_free_pages(int fail_num, struct page *page, int order)
 {
-  if (page && toi_alloc_ops.enabled)
-    free_update_stats(fail_num, PAGE_SIZE << order);
 
-  if (fail_num == toi_trace_allocs)
-    dump_stack();
+  if (page && toi_alloc_ops.enabled) {
+    free_update_stats(fail_num, PAGE_SIZE << order);
+  }
+
   __free_pages(page, order);
 }
 
@@ -256,9 +285,6 @@ static int toi_alloc_initialise(int starting_cycle)
 
   if (!starting_cycle)
     return 0;
-
-  if (toi_trace_allocs)
-    dump_stack();
 
   for (i = 0; i < TOI_ALLOC_PATHS; i++) {
     atomic_set(&toi_alloc_count[i], 0);
