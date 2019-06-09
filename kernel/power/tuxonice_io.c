@@ -1596,8 +1596,8 @@ static int freeze_result;
 static void do_freeze(struct work_struct *dummy)
 {
   freeze_result = freeze_processes();
-  wake_up(&freeze_wait);
   trap_non_toi_io = 1;
+  wake_up(&freeze_wait);
 }
 
 static DECLARE_WORK(freeze_work, do_freeze);
@@ -1764,7 +1764,7 @@ static int __read_pageset1(void)
 
   result = pm_notifier_call_chain(PM_RESTORE_PREPARE);
   if (result)
-    goto out_notifier_call_chain;;
+    goto out_notifier_call_chain;
 
   if (usermodehelper_disable())
     goto out_enable_usermodehelper;
@@ -1773,6 +1773,9 @@ static int __read_pageset1(void)
   freeze_result = FREEZE_IN_PROGRESS;
 
   schedule_work_on(cpumask_first(cpu_online_mask), &freeze_work);
+
+  lock_device_hotplug();
+  set_toi_state(TOI_DEVICE_HOTPLUG_LOCKED);
 
   toi_cond_pause(1, "About to read original pageset1 locations.");
 

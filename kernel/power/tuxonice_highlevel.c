@@ -161,6 +161,7 @@ void toi_finish_anything(int hibernate_or_resume)
     block_dump = block_dump_save;
     set_cpus_allowed_ptr(current, cpu_all_mask);
     __pm_notifier_call_chain(PM_POST_HIBERNATION, tuxonice_nr_calls, NULL);
+    clear_toi_state(TOI_NOTIFIERS_PREPARE);
     pm_restore_console();
     toi_alloc_print_debug_stats();
     atomic_inc(&snapshot_device_available);
@@ -197,14 +198,16 @@ int toi_start_anything(int hibernate_or_resume)
 
     pm_prepare_console();
 
-    error = __pm_notifier_call_chain(PM_HIBERNATION_PREPARE, -1, &tuxonice_nr_calls);
-    if (error) {
-      goto notifier_chain_error;
+    if (hibernate_or_resume == SYSFS_HIBERNATE) {
+      error = __pm_notifier_call_chain(PM_HIBERNATION_PREPARE, -1, &tuxonice_nr_calls);
+      if (error) {
+        tuxonice_nr_calls--;
+        goto notifier_chain_error;
+      }
+
+      toi_print_modules();
     }
   }
-
-  if (hibernate_or_resume == SYSFS_HIBERNATE)
-    toi_print_modules();
 
   if (toi_get_modules()) {
     printk(KERN_INFO "TuxOnIce: Get modules failed!\n");
@@ -245,10 +248,10 @@ notifier_chain_error:
   if (hibernate_or_resume) {
     __pm_notifier_call_chain(PM_POST_HIBERNATION, tuxonice_nr_calls, NULL);
     pm_restore_console();
+    atomic_inc(&snapshot_device_available);
   }
 snapshotdevice_unavailable:
   if (hibernate_or_resume) {
-    atomic_inc(&snapshot_device_available);
     unlock_system_sleep();
   }
   set_fs(oldfs);
@@ -478,11 +481,6 @@ static void do_cleanup(int get_debug_info, int restarting)
   free_bitmaps();
   usermodehelper_enable();
 
-  if (test_toi_state(TOI_NOTIFIERS_PREPARE)) {
-    __pm_notifier_call_chain(PM_POST_HIBERNATION, tuxonice_nr_calls, NULL);
-    clear_toi_state(TOI_NOTIFIERS_PREPARE);
-  }
-
   if (buffer && i) {
     /* Printk can only handle 1023 bytes, including
      * its level mangling. */
@@ -671,13 +669,15 @@ static int __save_image(void)
 
   temp_result = write_pageset(&pagedir2);
 
-  if (temp_result == -1 || test_result_state(TOI_ABORTED))
+  if (temp_result == -1 || test_result_state(TOI_ABORTED)) {
     return 1;
+  }
 
   toi_cond_pause(1, "About to copy pageset 1.");
 
-  if (test_result_state(TOI_ABORTED))
+  if (test_result_state(TOI_ABORTED)) {
     return 1;
+  }
 
   toi_deactivate_storage(1);
 
@@ -685,18 +685,21 @@ static int __save_image(void)
 
   toi_in_hibernate = 1;
 
-  if (toi_go_atomic(PMSG_FREEZE, 1))
+  if (toi_go_atomic(PMSG_FREEZE, 1)) {
     goto Failed;
+  }
 
   temp_result = toi_hibernate();
 
 #ifdef CONFIG_KGDB
-  if (test_action_state(TOI_POST_RESUME_BREAKPOINT))
+  if (test_action_state(TOI_POST_RESUME_BREAKPOINT)) {
     kgdb_breakpoint();
+  }
 #endif
 
-  if (!temp_result)
+  if (!temp_result) {
     did_copy = 1;
+  }
 
   /* We return here at resume time too! */
   toi_end_atomic(ATOMIC_ALL_STEPS, toi_in_hibernate, temp_result);

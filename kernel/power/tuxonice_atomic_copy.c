@@ -15,6 +15,7 @@
 #include <linux/console.h>
 #include <linux/syscore_ops.h>
 #include <linux/ftrace.h>
+#include <linux/nmi.h>
 #include <asm/suspend.h>
 #include "tuxonice.h"
 #include "tuxonice_storage.h"
@@ -349,6 +350,8 @@ int toi_go_atomic(pm_message_t state, int suspend_time)
       toi_end_atomic(ATOMIC_STEP_PLATFORM_END, suspend_time, 3);
       return 1;
     }
+  } else {
+    pm_prepare_console();
   }
 
   suspend_console();
@@ -403,7 +406,6 @@ int toi_go_atomic(pm_message_t state, int suspend_time)
   }
 
   local_irq_disable();
-
   system_state = SYSTEM_SUSPEND;
 
   if (syscore_suspend()) {
@@ -438,6 +440,7 @@ void toi_end_atomic(int stage, int suspend_time, int error)
       }
       platform_leave(0);
     case ATOMIC_STEP_SYSCORE_RESUME:
+      touch_softlockup_watchdog();
       syscore_resume();
     case ATOMIC_STEP_IRQS:
       system_state = SYSTEM_RUNNING;
@@ -445,14 +448,16 @@ void toi_end_atomic(int stage, int suspend_time, int error)
     case ATOMIC_STEP_CPU_HOTPLUG:
       enable_nonboot_cpus();
     case ATOMIC_STEP_PLATFORM_FINISH:
-      if (!suspend_time && error & 2)
+      if (!suspend_time && (error & 2)) {
         platform_restore_cleanup(0);
-      else 
+      } else {
         platform_finish(0);
+      }
       dpm_resume_start(msg);
     case ATOMIC_STEP_DEVICE_RESUME:
-      if (suspend_time && (error & 2))
+      if (suspend_time && (error & 2)) {
         platform_recover(0);
+      }
       dpm_resume(msg);
       if (!toi_in_suspend()) {
         dpm_resume_end(PMSG_RECOVER);
