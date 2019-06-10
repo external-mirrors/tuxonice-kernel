@@ -20,7 +20,7 @@ static DEFINE_MUTEX(toi_alloc_mutex);
 
 static struct toi_module_ops toi_alloc_ops;
 
-static int toi_fail_num;
+static int toi_fail_num, toi_trace_alloc_num;
 
 static atomic_t toi_alloc_count[TOI_ALLOC_PATHS],
                 toi_free_count[TOI_ALLOC_PATHS],
@@ -93,6 +93,12 @@ static void alloc_update_stats(int fail_num, void *result, int size)
   }
 
   atomic_inc(&toi_alloc_count[fail_num]);
+  if (toi_trace_alloc_num == fail_num) {
+    printk(KERN_EMERG "Allocations = %d, frees = %d.\n",
+        atomic_read(&toi_alloc_count[fail_num]),
+        atomic_read(&toi_free_count[fail_num]));
+    dump_stack();
+  }
 
   if (unlikely(test_action_state(TOI_GET_MAX_MEM_ALLOCD))) {
     mutex_lock(&toi_alloc_mutex);
@@ -121,6 +127,12 @@ static void free_update_stats(int fail_num, int size)
 {
   BUG_ON(fail_num >= TOI_ALLOC_PATHS);
   atomic_inc(&toi_free_count[fail_num]);
+  if (toi_trace_alloc_num == fail_num) {
+    printk(KERN_EMERG "Allocations = %d, frees = %d.\n",
+        atomic_read(&toi_alloc_count[fail_num]),
+        atomic_read(&toi_free_count[fail_num]));
+    dump_stack();
+  }
 
   if (unlikely(atomic_read(&toi_free_count[fail_num]) >
         atomic_read(&toi_alloc_count[fail_num]))) {
@@ -283,10 +295,13 @@ static int toi_alloc_initialise(int starting_cycle)
 {
   int i;
 
-  if (!starting_cycle)
-    return 0;
-
   for (i = 0; i < TOI_ALLOC_PATHS; i++) {
+    if (atomic_read(&toi_alloc_count[i]) != atomic_read(&toi_free_count[i])) {
+        printk(KERN_EMERG "toi_alloc_initialise called when preview alloc and "
+                "free counts for fail path %d weren't equal.", i);
+        dump_stack();
+    }
+
     atomic_set(&toi_alloc_count[i], 0);
     atomic_set(&toi_free_count[i], 0);
     atomic_set(&toi_test_count[i], 0);
