@@ -282,7 +282,10 @@ static void mark_nosave_pages(void)
 
     for (pfn = region->start_pfn; pfn < region->end_pfn; pfn++)
       if (pfn_valid(pfn)) {
-        SetPageNosave(pfn_to_page(pfn));
+        struct page *page = pfn_to_online_page(pfn);
+        if (page) {
+          SetPageNosave(page);
+        }
       }
   }
 }

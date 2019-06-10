@@ -708,7 +708,10 @@ static void flag_image_pages(int atomic_copy)
       if (chunk_size) {
         unsigned long y;
         for (y = pfn; y < pfn + chunk_size; y++) {
-          page = pfn_to_page(y);
+          page = pfn_to_online_page(y);
+          if (!page) {
+            continue;
+          }
           TOI_TRACE_DEBUG(y, "_Flag Free");
           ClearPagePageset1(page);
           ClearPagePageset2(page);
@@ -718,7 +721,11 @@ static void flag_image_pages(int atomic_copy)
         continue;
       }
 
-      page = pfn_to_page(pfn);
+      page = pfn_to_online_page(pfn);
+
+      if (!page) {
+        continue;
+      }
 
       if (PageNosave(page)) {
         char *desc = PagePageset1Copy(page) ? "Pageset1Copy" : "NoSave";
@@ -776,8 +783,12 @@ void toi_recalculate_image_contents(int atomic_copy)
     memory_bm_position_reset(pageset2_map);
     for (pfn = memory_bm_next_pfn(pageset2_map, 0);
         pfn != BM_END_OF_MAP;
-        pfn = memory_bm_next_pfn(pageset2_map, 0))
-      ClearPagePageset1Copy(pfn_to_page(pfn));
+        pfn = memory_bm_next_pfn(pageset2_map, 0)) {
+      struct page *page = pfn_to_online_page(pfn);
+      if (page) {
+        ClearPagePageset1Copy(pfn_to_page(pfn));
+      }
+    }
     /* Need to call this before getting pageset1_size! */
     toi_mark_pages_for_pageset2();
   }

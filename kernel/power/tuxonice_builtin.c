@@ -347,7 +347,9 @@ void toi_generate_free_page_map(void)
 
       page = pfn_to_page(pfn);
 
-      ClearPageNosaveFree(page);
+      if (page) {
+        ClearPageNosaveFree(page);
+      }
     }
 
     for_each_migratetype_order(order, t) {
@@ -357,8 +359,12 @@ void toi_generate_free_page_map(void)
 
         pfn = page_to_pfn(list_entry(curr, struct page,
               lru));
-        for (j = 0; j < (1UL << order); j++)
-          SetPageNosaveFree(pfn_to_page(pfn + j));
+        for (j = 0; j < (1UL << order); j++) {
+          struct page *page = pfn_to_online_page(pfn + j);
+          if (page) {
+            SetPageNosaveFree(page);
+          }
+        }
       }
     }
 
@@ -369,9 +375,11 @@ void toi_generate_free_page_map(void)
       struct page *page;
       int t;
 
-      for (t = 0; t < MIGRATE_PCPTYPES; t++)
-        list_for_each_entry(page, &pcp->lists[t], lru)
+      for (t = 0; t < MIGRATE_PCPTYPES; t++) {
+        list_for_each_entry(page, &pcp->lists[t], lru) {
           SetPageNosaveFree(page);
+        }
+      }
     }
 
     spin_unlock_irqrestore(&zone->lock, flags);
@@ -388,7 +396,7 @@ int toi_size_of_free_region(struct zone *zone, unsigned long start_pfn)
   unsigned long this_pfn = start_pfn,
                 end_pfn = zone_end_pfn(zone);
 
-  while (pfn_valid(this_pfn) && this_pfn < end_pfn && PageNosaveFree(pfn_to_page(this_pfn)))
+  while (pfn_valid(this_pfn) && this_pfn < end_pfn && pfn_to_online_page(this_pfn) && PageNosaveFree(pfn_to_page(this_pfn)))
     this_pfn++;
 
   return this_pfn - start_pfn;

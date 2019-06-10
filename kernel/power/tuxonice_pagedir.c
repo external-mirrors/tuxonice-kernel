@@ -73,8 +73,8 @@ struct page *___toi_get_nonconflicting_page(int can_be_highmem)
     do {
       ptoi_pfn = memory_bm_next_pfn(pageset2_map, 0);
       if (ptoi_pfn != BM_END_OF_MAP) {
-        page = pfn_to_page(ptoi_pfn);
-        if (!PagePageset1(page) &&
+        page = pfn_to_online_page(ptoi_pfn);
+        if (page && !PagePageset1(page) &&
             (can_be_highmem || !PageHighMem(page)))
           return page;
       }
@@ -293,7 +293,8 @@ int toi_get_pageset1_load_addresses(void)
       do {
         orig_low_pfn = memory_bm_next_pfn(pageset1_map, 0);
         BUG_ON(orig_low_pfn == BM_END_OF_MAP);
-        orig_page = pfn_to_page(orig_low_pfn);
+        orig_page = pfn_to_online_page(orig_low_pfn);
+        BUG_ON(!orig_page);
       } while (PageHighMem(orig_page) ||
           PagePageset1Copy(orig_page));
 
