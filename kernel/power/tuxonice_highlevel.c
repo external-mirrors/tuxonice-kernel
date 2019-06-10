@@ -597,8 +597,8 @@ static int toi_init(int restarting)
  * can_hibernate - perform basic 'Can we hibernate?' tests
  *
  * Perform basic tests that must pass if we're going to be able to hibernate:
- * Can we get the pm_mutex? Is resume= valid (we need to know where to write
- * the image header).
+ * Can we get the system_transition_mutex? Is resume= valid (we need to know
+ * where to write the image header).
  **/
 static int can_hibernate(void)
 {
