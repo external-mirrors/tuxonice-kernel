@@ -1459,6 +1459,9 @@ static void toi_bio_noresume_reset(void)
  **/
 static void toi_bio_cleanup(int finishing_cycle)
 {
+
+  forget_signature_page();
+
   if (!finishing_cycle)
     return;
 
@@ -1466,8 +1469,6 @@ static void toi_bio_cleanup(int finishing_cycle)
     toi_free_page(11, (unsigned long) toi_writer_buffer);
     toi_writer_buffer = NULL;
   }
-
-  forget_signature_page();
 
   if (header_block_device && toi_sig_data &&
       toi_sig_data->header_dev_t != resume_dev_t)
