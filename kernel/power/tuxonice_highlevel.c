@@ -224,8 +224,9 @@ int toi_start_anything(int hibernate_or_resume)
   if (toi_initialise_modules_early(hibernate_or_resume))
     goto early_init_err;
 
-  if (!toiActiveAllocator)
+  if (!toiActiveAllocator) {
     toi_attempt_to_parse_resume_device(!hibernate_or_resume);
+  }
 
   if (!toi_initialise_modules_late(hibernate_or_resume)) {
     // Ensure we don't lock up when writing the header due to asking
@@ -1043,8 +1044,9 @@ static void toi_sys_power_disk_try_resume(void)
    */
   lockdep_off();
 
-  if (toi_start_anything(SYSFS_RESUMING))
+  if (toi_start_anything(SYSFS_RESUMING)) {
     goto out;
+  }
 
   toi_try_resume();
 
