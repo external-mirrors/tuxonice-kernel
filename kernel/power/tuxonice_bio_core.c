@@ -315,7 +315,7 @@ static int toi_finish_all_io(void)
  **/
 static void toi_end_bio(struct bio *bio)
 {
-  struct page *page = bio->bi_io_vec[0].bv_page;
+  struct page *page = bio_first_page_all(bio);
 
   BUG_ON(bio->bi_status == BLK_STS_IOERR);
 
