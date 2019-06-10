@@ -384,8 +384,8 @@ int toi_initialise_modules(int starting_cycle, int early)
         toi_cleanup_modules(starting_cycle);
         return result;
       }
-      this_module->initialised = 1;
     }
+    this_module->initialised = 1;
   }
 
   return 0;
