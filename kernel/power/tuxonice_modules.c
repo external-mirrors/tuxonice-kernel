@@ -381,7 +381,6 @@ int toi_initialise_modules(int starting_cycle, int early)
     if (this_module->initialise) {
       result = this_module->initialise(starting_cycle);
       if (result) {
-        toi_cleanup_modules(starting_cycle);
         return result;
       }
     }
