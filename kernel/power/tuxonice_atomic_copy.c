@@ -32,6 +32,8 @@
 
 unsigned long extra_pd1_pages_used;
 
+extern __weak int arch_resume_nosmt(void);
+
 /**
  * free_pbe_list - free page backup entries used by the atomic copy code.
  * @list:        List to free.
@@ -447,6 +449,9 @@ void toi_end_atomic(int stage, int suspend_time, int error)
       local_irq_enable();
     case ATOMIC_STEP_CPU_HOTPLUG:
       enable_nonboot_cpus();
+      if (!suspend_time) {
+        arch_resume_nosmt();
+      }
     case ATOMIC_STEP_PLATFORM_FINISH:
       if (!suspend_time && (error & 2)) {
         platform_restore_cleanup(0);
