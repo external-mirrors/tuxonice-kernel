@@ -437,12 +437,11 @@ void toi_end_atomic(int stage, int suspend_time, int error)
 
   switch (stage) {
     case ATOMIC_ALL_STEPS:
-      if (!suspend_time) {
-        events_check_enabled = false;
-      }
       platform_leave(0);
     case ATOMIC_STEP_SYSCORE_RESUME:
-      touch_softlockup_watchdog();
+      if (suspend_time) {
+        touch_softlockup_watchdog();
+      }
       syscore_resume();
     case ATOMIC_STEP_IRQS:
       system_state = SYSTEM_RUNNING;
@@ -464,9 +463,6 @@ void toi_end_atomic(int stage, int suspend_time, int error)
         platform_recover(0);
       }
       dpm_resume(msg);
-      if (!toi_in_suspend()) {
-        dpm_resume_end(PMSG_RECOVER);
-      }
       if (error || !toi_in_suspend()) {
         pm_restore_gfp_mask();
       }

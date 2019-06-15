@@ -715,7 +715,7 @@ void toi_initiate_cluster_hibernate(void)
     return;
 
   /* This code runs at resume time too! */
-  if (toi_in_hibernate)
+  if (in_suspend)
     result = do_toi_step(STEP_HIBERNATE_POWERDOWN);
 }
 

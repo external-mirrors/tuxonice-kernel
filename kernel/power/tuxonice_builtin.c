@@ -261,11 +261,12 @@ int toi_lowlevel_builtin(void)
   save_processor_state();
   trace_suspend_resume(TPS("machine_suspend"), PM_EVENT_HIBERNATE, true);
   error = swsusp_arch_suspend();
+  /* Resume time code appears here */
   restore_processor_state();
   trace_suspend_resume(TPS("machine_suspend"), PM_EVENT_HIBERNATE, false);
 
-  /* Restore control flow appears here */
-  if (!toi_in_hibernate) {
+  if (!in_suspend) {
+    events_check_enabled = false;
     copyback_high();
     set_toi_state(TOI_NOW_RESUMING);
   } else {
@@ -291,7 +292,6 @@ unsigned long toi_state = ((1 << TOI_BOOT_TIME) |
 /* The number of hibernates we have started (some may have been cancelled) */
 unsigned int nr_hibernates;
 int toi_running;
-__nosavedata int toi_in_hibernate;
 __nosavedata struct pbe *restore_highmem_pblist;
 
 int toi_trace_allocs;

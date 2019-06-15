@@ -160,7 +160,9 @@ void toi_finish_anything(int hibernate_or_resume)
   if (hibernate_or_resume) {
     block_dump = block_dump_save;
     set_cpus_allowed_ptr(current, cpu_all_mask);
-    __pm_notifier_call_chain(PM_POST_HIBERNATION, tuxonice_nr_calls, NULL);
+    if (hibernate_or_resume == SYSFS_HIBERNATE) {
+      __pm_notifier_call_chain(PM_POST_HIBERNATION, tuxonice_nr_calls, NULL);
+    }
     clear_toi_state(TOI_NOTIFIERS_PREPARE);
     pm_restore_console();
     toi_alloc_print_debug_stats();
@@ -182,7 +184,7 @@ void toi_finish_anything(int hibernate_or_resume)
  **/
 int toi_start_anything(int hibernate_or_resume)
 {
-  int error;
+  int error, flag;
   mutex_lock(&tuxonice_in_use);
 
   oldfs = get_fs();
@@ -191,14 +193,23 @@ int toi_start_anything(int hibernate_or_resume)
   toi_trace_index = 0;
 
   if (hibernate_or_resume) {
-    lock_system_sleep();
+    pm_autosleep_lock();
+    if (hibernate_or_resume == SYSFS_HIBERNATE) {
+      lock_system_sleep();
+    }
+    else {
+      mutex_lock_nested(&system_transition_mutex, SINGLE_DEPTH_NESTING);
+    }
 
     if (!atomic_add_unless(&snapshot_device_available, -1, 0))
       goto snapshotdevice_unavailable;
 
     pm_prepare_console();
 
-    if (hibernate_or_resume == SYSFS_HIBERNATE) {
+    if (hibernate_or_resume) {
+      flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
+        PM_HIBERNATION_PREPARE : PM_RESTORE_PREPARE;
+
       error = __pm_notifier_call_chain(PM_HIBERNATION_PREPARE, -1, &tuxonice_nr_calls);
       if (error) {
         tuxonice_nr_calls--;
@@ -254,6 +265,7 @@ notifier_chain_error:
 snapshotdevice_unavailable:
   if (hibernate_or_resume) {
     unlock_system_sleep();
+    pm_autosleep_unlock();
   }
   set_fs(oldfs);
   mutex_unlock(&tuxonice_in_use);
@@ -656,7 +668,7 @@ static int do_post_image_write(void)
  * are that processes have been frozen and sufficient memory is available.
  *
  * We also exit through here at resume time, coming back from toi_hibernate
- * after the atomic restore. This is the reason for the toi_in_hibernate
+ * after the atomic restore. This is the reason for the in_suspend
  * test.
  **/
 static int __save_image(void)
@@ -687,7 +699,7 @@ static int __save_image(void)
 
   toi_prepare_status(DONT_CLEAR_BAR, "Doing atomic copy/restore.");
 
-  toi_in_hibernate = 1;
+  in_suspend = 1;
 
   if (toi_go_atomic(PMSG_FREEZE, 1)) {
     goto Failed;
@@ -706,14 +718,14 @@ static int __save_image(void)
   }
 
   /* We return here at resume time too! */
-  toi_end_atomic(ATOMIC_ALL_STEPS, toi_in_hibernate, temp_result);
+  toi_end_atomic(ATOMIC_ALL_STEPS, in_suspend, temp_result);
 
 Failed:
   if (toi_activate_storage(1))
     panic("Failed to reactivate our storage.");
 
   /* Resume time? */
-  if (!toi_in_hibernate) {
+  if (!in_suspend) {
     copyback_post();
     return 0;
   }
@@ -973,7 +985,7 @@ int do_toi_step(int step)
       return toi_atomic_restore();
     case STEP_RESUME_ALT_IMAGE:
       printk(KERN_INFO "Trying to resume alternate image.\n");
-      toi_in_hibernate = 0;
+      in_suspend = 0;
       save_restore_alt_param(SAVE, NOQUIET);
       prepare_restore_load_alt_image(1);
       if (!do_check_can_resume()) {
@@ -1124,7 +1136,7 @@ prepare:
   }
 
   /* This code runs at resume time too! */
-  if (!result && toi_in_hibernate)
+  if (!result && in_suspend)
     result = do_toi_step(STEP_HIBERNATE_POWERDOWN);
 
 out_restore_gfp_mask:
