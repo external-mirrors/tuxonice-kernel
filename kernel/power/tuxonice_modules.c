@@ -473,14 +473,14 @@ void toi_print_modules(void)
   list_for_each_entry(this_module, &toi_modules, module_list) {
     if (this_module->type == MISC_HIDDEN_MODULE)
       continue;
-    printk("%s %s%s%s", prev ? "," : "",
+    printk(KERN_CONT "%s %s%s%s", prev ? "," : "",
         this_module->enabled ? "" : "[",
         this_module->name,
         this_module->enabled ? "" : "]");
     prev = 1;
   }
 
-  printk(".\n");
+  printk(KERN_CONT ".\n");
 }
 
 /* toi_get_modules
