@@ -239,7 +239,7 @@ static int fill_toi_header(struct toi_header *sh)
   sh->root_fs = current->fs->root.mnt->mnt_sb->s_dev;
   for (i = 0; i < 4; i++)
     sh->io_time[i/2][i%2] = toi_bkd.toi_io_time[i/2][i%2];
-  sh->bkd = boot_kernel_data_buffer;
+  sh->bkd = page_to_pfn(virt_to_page(boot_kernel_data_buffer));
   return 0;
 }
 
@@ -1735,7 +1735,7 @@ static int __read_pageset1(void)
       toi_header->io_time[i/2][i%2];
 
   set_toi_state(TOI_BOOT_KERNEL);
-  boot_kernel_data_buffer = toi_header->bkd;
+  orig_boot_kernel_data_buffer_pfn = toi_header->bkd;
 
   read_if_version(1, toi_max_workers, "TuxOnIce max workers",
       goto out_remove_image);

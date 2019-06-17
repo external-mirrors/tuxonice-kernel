@@ -41,8 +41,9 @@ struct toi_boot_kernel_data {
 
 extern struct toi_boot_kernel_data toi_bkd;
 
-/* Location of book kernel data struct in kernel being resumed */
+/* Location of boot kernel data struct in kernel being resumed */
 extern unsigned long boot_kernel_data_buffer;
+extern unsigned long orig_boot_kernel_data_buffer_pfn;
 
 /*                 == Action states ==                 */
 

@@ -106,6 +106,7 @@ int toi_trace_index;
 char tuxonice_signature[9] = "\xed\xc3\x02\xe9\x98\x56\xe5\x0c";
 
 unsigned long boot_kernel_data_buffer;
+unsigned long orig_boot_kernel_data_buffer_pfn;
 
 static char *result_strings[] = {
   "Hibernation was aborted",

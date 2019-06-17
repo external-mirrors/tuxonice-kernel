@@ -353,7 +353,7 @@ int add_boot_kernel_data_pbe(void)
   memcpy(this_low_pbe->address, &toi_bkd, sizeof(toi_bkd));
 
   *last_low_pbe_ptr = this_low_pbe;
-  this_low_pbe->orig_address = (char *) boot_kernel_data_buffer;
+  this_low_pbe->orig_address = page_address(pfn_to_page(orig_boot_kernel_data_buffer_pfn));
   this_low_pbe->next = NULL;
   return 0;
 }
