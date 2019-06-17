@@ -211,7 +211,7 @@ int toi_start_anything(int hibernate_or_resume)
       flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
         PM_HIBERNATION_PREPARE : PM_RESTORE_PREPARE;
 
-      error = __pm_notifier_call_chain(PM_HIBERNATION_PREPARE, -1, &tuxonice_nr_calls);
+      error = __pm_notifier_call_chain(flag, -1, &tuxonice_nr_calls);
       if (error) {
         tuxonice_nr_calls--;
         goto notifier_chain_error;
