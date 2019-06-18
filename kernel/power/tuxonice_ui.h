@@ -1,7 +1,7 @@
 /*
  * kernel/power/tuxonice_ui.h
  *
- * Copyright (C) 2004-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2004-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  */
 
 enum {
