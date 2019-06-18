@@ -154,6 +154,8 @@ static char *result_strings[] = {
  **/
 void toi_finish_anything(int hibernate_or_resume)
 {
+  int flag;
+
   toi_running = 0;
   toi_fs_info_free_preload();
   toi_cleanup_modules(hibernate_or_resume);
@@ -161,14 +163,20 @@ void toi_finish_anything(int hibernate_or_resume)
   if (hibernate_or_resume) {
     block_dump = block_dump_save;
     set_cpus_allowed_ptr(current, cpu_all_mask);
-    if (hibernate_or_resume == SYSFS_HIBERNATE) {
-      __pm_notifier_call_chain(PM_POST_HIBERNATION, tuxonice_nr_calls, NULL);
-    }
+    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
+      PM_POST_HIBERNATION : PM_POST_RESTORE;
+    __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
     clear_toi_state(TOI_NOTIFIERS_PREPARE);
     pm_restore_console();
     toi_alloc_print_debug_stats();
     atomic_inc(&snapshot_device_available);
-    unlock_system_sleep();
+    if (hibernate_or_resume == SYSFS_HIBERNATE) {
+      unlock_system_sleep();
+    }
+    else {
+      mutex_unlock(&system_transition_mutex);
+    }
+    pm_autosleep_unlock();
   }
 
   set_fs(oldfs);
@@ -207,18 +215,16 @@ int toi_start_anything(int hibernate_or_resume)
 
     pm_prepare_console();
 
-    if (hibernate_or_resume) {
-      flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
-        PM_HIBERNATION_PREPARE : PM_RESTORE_PREPARE;
+    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
+      PM_HIBERNATION_PREPARE : PM_RESTORE_PREPARE;
 
-      error = __pm_notifier_call_chain(flag, -1, &tuxonice_nr_calls);
-      if (error) {
-        tuxonice_nr_calls--;
-        goto notifier_chain_error;
-      }
-
-      toi_print_modules();
+    error = __pm_notifier_call_chain(flag, -1, &tuxonice_nr_calls);
+    if (error) {
+      tuxonice_nr_calls--;
+      goto notifier_chain_error;
     }
+
+    toi_print_modules();
   }
 
   if (toi_get_modules()) {
@@ -259,13 +265,20 @@ get_modules_error:
   toi_put_modules();
 notifier_chain_error:
   if (hibernate_or_resume) {
-    __pm_notifier_call_chain(PM_POST_HIBERNATION, tuxonice_nr_calls, NULL);
+    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
+      PM_POST_RESTORE : PM_POST_HIBERNATION;
+    __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
     pm_restore_console();
     atomic_inc(&snapshot_device_available);
   }
 snapshotdevice_unavailable:
   if (hibernate_or_resume) {
-    unlock_system_sleep();
+    if (hibernate_or_resume == SYSFS_HIBERNATE) {
+      unlock_system_sleep();
+    }
+    else {
+      mutex_unlock(&system_transition_mutex);
+    }
     pm_autosleep_unlock();
   }
   set_fs(oldfs);
