@@ -1305,7 +1305,7 @@ static __init int core_load(void)
       numfiles = sizeof(sysfs_params) / sizeof(struct toi_sysfs_data);
 
   printk(KERN_INFO "TuxOnIce " TOI_CORE_VERSION
-      " (http://tuxonice.net)\n");
+      " (https://nigelcunningham.com.au)\n");
 
   if (!hibernation_available()) {
     printk(KERN_INFO "TuxOnIce disabled due to request for hibernation"
