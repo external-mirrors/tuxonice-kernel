@@ -439,7 +439,7 @@ void toi_end_atomic(int stage, int suspend_time, int error)
     case ATOMIC_ALL_STEPS:
       platform_leave(0);
     case ATOMIC_STEP_SYSCORE_RESUME:
-      if (suspend_time) {
+      if (suspend_time && error) {
         touch_softlockup_watchdog();
       }
       syscore_resume();
