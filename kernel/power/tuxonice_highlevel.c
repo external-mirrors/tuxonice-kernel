@@ -1025,7 +1025,6 @@ void toi_try_resume(void)
   set_toi_state(TOI_TRYING_TO_RESUME);
   resume_attempted = 1;
 
-  current->flags |= PF_MEMALLOC;
   toi_start_other_threads();
 
   if (do_toi_step(STEP_RESUME_CAN_RESUME) &&
@@ -1034,8 +1033,6 @@ void toi_try_resume(void)
 
   toi_stop_other_threads();
   do_cleanup(0, 0);
-
-  current->flags &= ~PF_MEMALLOC;
 
   clear_toi_state(TOI_IGNORE_LOGLEVEL);
   clear_toi_state(TOI_TRYING_TO_RESUME);
@@ -1101,8 +1098,6 @@ int toi_try_hibernate(void)
     sys_power_disk = 1;
   }
 
-  current->flags |= PF_MEMALLOC;
-
   if (test_toi_state(TOI_CLUSTER_MODE)) {
     toi_initiate_cluster_hibernate();
     goto out;
@@ -1144,7 +1139,6 @@ out_restore_gfp_mask:
   pm_restore_gfp_mask();
 out:
   do_cleanup(1, 0);
-  current->flags &= ~PF_MEMALLOC;
 
   if (sys_power_disk)
     toi_finish_anything(SYSFS_HIBERNATING);

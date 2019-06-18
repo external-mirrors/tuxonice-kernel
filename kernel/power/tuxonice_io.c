@@ -759,7 +759,6 @@ int toi_start_other_threads(void)
       continue;
     }
     kthread_bind(p, cpu);
-    p->flags |= PF_MEMALLOC;
     wake_up_process(p);
     num_started++;
     atomic_inc(&toi_num_other_threads);
