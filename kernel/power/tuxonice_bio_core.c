@@ -806,14 +806,11 @@ static int toi_start_one_readahead(int dedicated_thread)
     return result;
   }
 
-  mutex_lock(&toi_bio_readahead_mutex);
-
   while (!buffer) {
     buffer = (char *) toi_get_zeroed_page(12,
         TOI_ATOMIC_GFP);
     if (!buffer) {
       if (oom && !dedicated_thread) {
-        mutex_unlock(&toi_bio_readahead_mutex);
         printk("toi_start_one_readahead: oom and !dedicated thread %d.\n", result);
         return -ENOMEM;
       }
@@ -824,13 +821,16 @@ static int toi_start_one_readahead(int dedicated_thread)
     }
   }
 
+  mutex_lock(&toi_bio_readahead_mutex);
   result = toi_bio_rw_page(READ, virt_to_page(buffer), 1, 0);
+  mutex_unlock(&toi_bio_readahead_mutex);
+
   if (result) {
     printk("toi_start_one_readahead: toi_bio_rw_page returned %d.\n", result);
   }
   if (result == -ENOSPC)
     toi__free_page(12, virt_to_page(buffer));
-  mutex_unlock(&toi_bio_readahead_mutex);
+
   if (result) {
     if (result == -ENOSPC)
       toi_message(TOI_BIO, TOI_VERBOSE, 0,
