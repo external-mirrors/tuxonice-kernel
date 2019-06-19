@@ -610,7 +610,7 @@ top:
 
   atomic_inc(&toi_io_workers);
 
-  while (atomic_read(&io_count) >= atomic_read(&toi_io_workers) &&
+  while (
       !(io_write && test_result_state(TOI_ABORTED)) &&
       toi_worker_command == TOI_IO_WORKER_RUN) {
     if (!thread_num && jiffies > next_jiffies) {
@@ -635,7 +635,6 @@ top:
           buffer);
 
     if (result) {
-      mutex_lock(&io_mutex);
       /* Nothing to do? */
       if (result == -ENODATA) {
         toi_message(TOI_IO, TOI_VERBOSE, 0,
