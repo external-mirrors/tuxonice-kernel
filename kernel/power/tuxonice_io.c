@@ -485,8 +485,6 @@ static int read_next_page(int *my_io_index, unsigned long *write_pfn,
   /* Start off assuming the page we read isn't resaved */
   *my_io_index = io_finish_at - atomic_sub_return(1, &io_count);
 
-  mutex_unlock(&io_mutex);
-
   /*
    * Are we aborting? If so, don't submit any more I/O as
    * resetting the resume_attempted flag (from ui.c) will
@@ -604,14 +602,15 @@ static int worker_rw_loop(void *data)
   current->flags |= PF_NOFREEZE;
 
 top:
-  mutex_lock(&io_mutex);
+  if (io_write) {
+    mutex_lock(&io_mutex);
+  }
   thread_num = atomic_add_return(1, &toi_io_workers) - 1;
 
   cpumask_copy(&current->cpus_allowed, orig_mask);
   schedule();
 
-  while (
-      !(io_write && test_result_state(TOI_ABORTED)) &&
+  while (!(io_write && test_result_state(TOI_ABORTED)) &&
       toi_worker_command == TOI_IO_WORKER_RUN) {
     if (!thread_num && jiffies > next_jiffies) {
       next_jiffies += HZ / 4;
@@ -701,12 +700,16 @@ top:
      * Therefore we take the mutex before comparing and exiting.
      */
 
-    mutex_lock(&io_mutex);
+    if (io_write) {
+      mutex_lock(&io_mutex);
+    }
   }
 
   last_worker = atomic_dec_and_test(&toi_io_workers);
   toi_message(TOI_IO, TOI_VERBOSE, 0, "%d workers left.", atomic_read(&toi_io_workers));
-  mutex_unlock(&io_mutex);
+  if (io_write) {
+    mutex_unlock(&io_mutex);
+  }
 
   if ((unsigned long) data && toi_worker_command != TOI_IO_WORKER_EXIT) {
     /* Were we the last thread and we're using a flusher thread? */
