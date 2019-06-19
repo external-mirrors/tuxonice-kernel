@@ -605,12 +605,10 @@ static int worker_rw_loop(void *data)
 
 top:
   mutex_lock(&io_mutex);
-  thread_num = atomic_read(&toi_io_workers);
+  thread_num = atomic_add_return(1, &toi_io_workers) - 1;
 
   cpumask_copy(&current->cpus_allowed, orig_mask);
   schedule();
-
-  atomic_inc(&toi_io_workers);
 
   while (
       !(io_write && test_result_state(TOI_ABORTED)) &&
