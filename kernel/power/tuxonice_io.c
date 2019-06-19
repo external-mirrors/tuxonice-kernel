@@ -429,22 +429,24 @@ static int write_next_page(unsigned long *data_pfn, int *my_io_index,
   *my_io_index = io_finish_at - atomic_sub_return(1, &io_count);
 
   memory_bm_clear_bit(io_map, 0, *data_pfn);
+
+  if (io_pageset == 1)
+    *write_pfn = memory_bm_next_pfn(pageset1_map, 0);
+
+  mutex_unlock(&io_mutex);
+
   page = pfn_to_page(*data_pfn);
 
   was_present = kernel_page_present(page);
   if (!was_present)
     kernel_map_pages(page, 1, 1);
 
-  if (io_pageset == 1)
-    *write_pfn = memory_bm_next_pfn(pageset1_map, 0);
-  else {
+  if (io_pageset == 2) {
     *write_pfn = *data_pfn;
     *my_checksum_locn = tuxonice_get_next_checksum();
   }
 
   TOI_TRACE_DEBUG(*data_pfn, "_PS%d_write %d", io_pageset, *my_io_index);
-
-  mutex_unlock(&io_mutex);
 
   if (io_pageset == 2 && tuxonice_calc_checksum(page, *my_checksum_locn))
     return 1;
