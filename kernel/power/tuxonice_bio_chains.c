@@ -835,8 +835,15 @@ int devices_of_same_priority(struct toi_bdev_info *this)
 int toi_bio_rw_page(int writing, struct page *page,
     int is_readahead, int free_group)
 {
-  int result = toi_end_of_stream(writing, 1);
-  struct toi_bdev_info *dev_info = toi_writer_posn.current_chain;
+  int result;
+  struct toi_bdev_info *dev_info;
+
+  if (is_readahead) {
+    mutex_lock(&toi_bio_readahead_mutex);
+  }
+
+  result = toi_end_of_stream(writing, 1);
+  dev_info = toi_writer_posn.current_chain;
 
   if (result) {
     if (writing)
@@ -846,6 +853,11 @@ int toi_bio_rw_page(int writing, struct page *page,
       toi_message(TOI_BIO, TOI_VERBOSE, 0, "Seeking to "
           "read/write another page when stream has "
           "ended.");
+
+    if (is_readahead) {
+      mutex_unlock(&toi_bio_readahead_mutex);
+    }
+
     return -ENOSPC;
   }
 
@@ -861,8 +873,13 @@ int toi_bio_rw_page(int writing, struct page *page,
   /* Ignore the result here - will check end of stream if come in again */
   go_next_page(writing, 1);
 
+  if (is_readahead) {
+    mutex_unlock(&toi_bio_readahead_mutex);
+  }
+
   if (result)
     printk(KERN_ERR "toi_do_io returned %d.\n", result);
+
   return result;
 }
 

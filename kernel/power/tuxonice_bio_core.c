@@ -821,9 +821,7 @@ static int toi_start_one_readahead(int dedicated_thread)
     }
   }
 
-  mutex_lock(&toi_bio_readahead_mutex);
   result = toi_bio_rw_page(READ, virt_to_page(buffer), 1, 0);
-  mutex_unlock(&toi_bio_readahead_mutex);
 
   if (result) {
     printk("toi_start_one_readahead: toi_bio_rw_page returned %d.\n", result);
