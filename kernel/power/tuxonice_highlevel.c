@@ -266,7 +266,7 @@ get_modules_error:
 notifier_chain_error:
   if (hibernate_or_resume) {
     flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
-      PM_POST_RESTORE : PM_POST_HIBERNATION;
+      PM_POST_HIBERNATION : PM_POST_RESTORE;
     __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
     pm_restore_console();
     atomic_inc(&snapshot_device_available);
