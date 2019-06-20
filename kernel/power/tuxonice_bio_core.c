@@ -78,7 +78,7 @@ char *toi_writer_buffer;
 int toi_writer_buffer_posn;
 
 static DEFINE_MUTEX(toi_bio_mutex);
-static DEFINE_MUTEX(toi_bio_readahead_mutex);
+DEFINE_MUTEX(toi_bio_readahead_mutex);
 
 static struct task_struct *toi_queue_flusher;
 static int toi_bio_queue_flush_pages(int dedicated_thread);
