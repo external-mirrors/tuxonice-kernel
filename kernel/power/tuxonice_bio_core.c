@@ -77,7 +77,7 @@ int current_stream;
 char *toi_writer_buffer;
 int toi_writer_buffer_posn;
 
-static DEFINE_MUTEX(toi_bio_mutex);
+static DEFINE_MUTEX(toi_bio_page_split_mutex);
 static DEFINE_MUTEX(toi_bio_readahead_mutex);
 
 static struct task_struct *toi_queue_flusher;
@@ -709,7 +709,7 @@ static int toi_rw_init(int writing, int stream_number)
  * @full_buffer: Pointer to a page to be queued
  *
  * Add a page to the queue to be submitted. If we're the queue flusher,
- * we'll do this once we've dropped toi_bio_mutex, so other threads can
+ * we'll do this once we've dropped toi_bio_page_split_mutex, so other threads can
  * continue to submit I/O while we're on the slow path doing the actual
  * submission.
  **/
@@ -1135,7 +1135,7 @@ static int toi_bio_read_page(unsigned long *pfn, int buf_type,
     }
   }
 
-  my_mutex_lock(0, &toi_bio_mutex);
+  my_mutex_lock(0, &toi_bio_page_split_mutex);
 
   /*
    * Structure in the image:
@@ -1165,7 +1165,7 @@ static int toi_bio_read_page(unsigned long *pfn, int buf_type,
   }
 
 out_unlock:
-  my_mutex_unlock(0, &toi_bio_mutex);
+  my_mutex_unlock(0, &toi_bio_page_split_mutex);
 out:
   TOI_UNMAP(buf_type, buffer_page);
   return result;
@@ -1189,10 +1189,10 @@ static int toi_bio_write_page(unsigned long pfn, int buf_type,
   if (unlikely(test_action_state(TOI_TEST_FILTER_SPEED)))
     return 0;
 
-  my_mutex_lock(1, &toi_bio_mutex);
+  my_mutex_lock(1, &toi_bio_page_split_mutex);
 
   if (test_result_state(TOI_ABORTED)) {
-    my_mutex_unlock(1, &toi_bio_mutex);
+    my_mutex_unlock(1, &toi_bio_page_split_mutex);
     return 0;
   }
 
@@ -1214,7 +1214,7 @@ static int toi_bio_write_page(unsigned long pfn, int buf_type,
   }
 
   TOI_UNMAP(buf_type, buffer_page);
-  my_mutex_unlock(1, &toi_bio_mutex);
+  my_mutex_unlock(1, &toi_bio_page_split_mutex);
 
   if (current == toi_queue_flusher)
     result2 = toi_bio_queue_flush_pages(0);
