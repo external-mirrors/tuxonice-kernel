@@ -108,7 +108,7 @@ menuconfig TOI_CORE
 	---help---
 	  TuxOnIce is the 'new and improved' suspend support.
 
-	  See the TuxOnIce home page (tuxonice.net)
+	  See the TuxOnIce home page (nigelcunningham.com.au)
 	  for FAQs, HOWTOs and other documentation.
 
 	comment "Image Storage (you need at least one allocator)"
