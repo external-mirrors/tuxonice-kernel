@@ -62,6 +62,7 @@
 #include <linux/oom.h>
 #include <linux/compat.h>
 #include <linux/vmalloc.h>
+#include <linux/delay.h>
 
 #include <linux/uaccess.h>
 #include <asm/mmu_context.h>
@@ -899,6 +900,15 @@ int kernel_read_file(struct file *file, void **buf, loff_t *size,
 	ssize_t bytes = 0;
 	int ret;
 
+        // Hold firmware requests in particular while TuxOnIce is active.
+        if (trap_non_toi_io) {
+          printk("TuxOnIce: Holding kernel_read_file while active.");
+          while(trap_non_toi_io) {
+            ssleep(1);
+          }
+          printk("TuxOnIce: kernel_read_file being allowed to continue.");
+        }
+
 	if (!S_ISREG(file_inode(file)->i_mode) || max_size < 0)
 		return -EINVAL;
 
@@ -970,6 +980,14 @@ int kernel_read_file_from_path(const char *path, void **buf, loff_t *size,
 
 	if (!path || !*path)
 		return -EINVAL;
+
+        if (trap_non_toi_io) {
+          printk("TuxOnIce: Holding kernel_read_file while active.");
+          while(trap_non_toi_io) {
+            ssleep(1);
+          }
+          printk("TuxOnIce: kernel_read_file being allowed to continue.");
+        }
 
 	file = filp_open(path, O_RDONLY, 0);
 	if (IS_ERR(file))
