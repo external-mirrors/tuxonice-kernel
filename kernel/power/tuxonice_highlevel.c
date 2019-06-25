@@ -509,7 +509,6 @@ static void do_cleanup(int get_debug_info, int restarting)
       toiActiveAllocator->remove_image();
 
   free_bitmaps();
-  usermodehelper_enable();
 
   if (buffer && i) {
     /* Printk can only handle 1023 bytes, including
@@ -598,14 +597,6 @@ static int toi_init(int restarting)
   if (!restarting) {
     printk(KERN_ERR "Starting other threads.");
     toi_start_other_threads();
-  }
-
-  result = usermodehelper_disable();
-  if (result) {
-    printk(KERN_ERR "TuxOnIce: Failed to disable usermode "
-        "helpers\n");
-    set_result_state(TOI_USERMODE_HELPERS_ERR);
-    return 1;
   }
 
   boot_kernel_data_buffer = toi_get_zeroed_page(37, TOI_ATOMIC_GFP);
