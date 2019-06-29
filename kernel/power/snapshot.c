@@ -708,7 +708,7 @@ static int memory_bm_create(struct memory_bitmap *bm, gfp_t gfp_mask,
 	}
 
 	bm->p_list = ca.chain;
-        memory_bm_position_reset(bm);
+	memory_bm_position_reset(bm);
  Exit:
 	free_mem_extents(&mem_extents);
 	return error;
