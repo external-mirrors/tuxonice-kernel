@@ -295,6 +295,15 @@ static int toi_alloc_initialise(int starting_cycle)
 {
   int i;
 
+  if (!starting_cycle)
+    return 0;
+
+  if (toi_trace_allocs)
+    dump_stack();
+
+  // Print any issues with unbalanced counts.
+  toi_alloc_print_debug_stats();
+
   for (i = 0; i < TOI_ALLOC_PATHS; i++) {
     if (atomic_read(&toi_alloc_count[i]) != atomic_read(&toi_free_count[i])) {
         printk(KERN_EMERG "toi_alloc_initialise called when preview alloc and "
