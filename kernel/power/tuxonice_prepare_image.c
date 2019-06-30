@@ -113,7 +113,6 @@ static int build_attention_list(void)
   return 0;
 }
 
-#if 0
 static void pageset2_full(void)
 {
   struct zone *zone;
@@ -124,7 +123,7 @@ static void pageset2_full(void)
   toi_trace_index++;
 
   for_each_populated_zone(zone) {
-    spin_lock_irqsave(zone_lru_lock(zone), flags);
+    spin_lock_irqsave(&zone->zone_pgdat->lru_lock, flags);
     for_each_lru(i) {
       if (!zone_page_state(zone, NR_LRU_BASE + i))
         continue;
@@ -140,10 +139,9 @@ static void pageset2_full(void)
         }
       }
     }
-    spin_unlock_irqrestore(zone_lru_lock(zone), flags);
+    spin_unlock_irqrestore(&zone->zone_pgdat->lru_lock, flags);
   }
 }
-#endif
 
 /*
  * toi_mark_task_as_pageset
@@ -236,11 +234,9 @@ static void toi_mark_pages_for_pageset2(void)
   if (test_action_state(TOI_NO_PAGESET2) || no_ps2_needed)
     return;
 
-#if 0
   if (test_action_state(TOI_PAGESET2_FULL))
     pageset2_full();
   else
-#endif
     mark_tasks(PAGESET2);
 
   /*
