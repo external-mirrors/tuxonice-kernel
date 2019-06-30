@@ -1,7 +1,7 @@
 /*
  * kernel/power/tuxonice_modules.c
  *
- * Copyright (C) 2004-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2004-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  */
 
@@ -372,18 +372,19 @@ int toi_initialise_modules(int starting_cycle, int early)
   list_for_each_entry(this_module, &toi_modules, module_list) {
     this_module->header_requested = 0;
     this_module->header_used = 0;
-    if (!this_module->enabled)
+    if (!this_module->enabled) {
       continue;
-    if (this_module->early != early)
+    }
+    if (this_module->early != early) {
       continue;
+    }
     if (this_module->initialise) {
       result = this_module->initialise(starting_cycle);
       if (result) {
-        toi_cleanup_modules(starting_cycle);
         return result;
       }
-      this_module->initialised = 1;
     }
+    this_module->initialised = 1;
   }
 
   return 0;
@@ -398,11 +399,13 @@ void toi_cleanup_modules(int finishing_cycle)
 {
   struct toi_module_ops *this_module;
 
-  list_for_each_entry(this_module, &toi_modules, module_list) {
-    if (!this_module->enabled || !this_module->initialised)
+  list_for_each_entry_reverse(this_module, &toi_modules, module_list) {
+    if (!this_module->enabled || !this_module->initialised) {
       continue;
-    if (this_module->cleanup)
+    }
+    if (this_module->cleanup) {
       this_module->cleanup(finishing_cycle);
+    }
     this_module->initialised = 0;
   }
 }
@@ -470,14 +473,14 @@ void toi_print_modules(void)
   list_for_each_entry(this_module, &toi_modules, module_list) {
     if (this_module->type == MISC_HIDDEN_MODULE)
       continue;
-    printk("%s %s%s%s", prev ? "," : "",
+    printk(KERN_CONT "%s %s%s%s", prev ? "," : "",
         this_module->enabled ? "" : "[",
         this_module->name,
         this_module->enabled ? "" : "]");
     prev = 1;
   }
 
-  printk(".\n");
+  printk(KERN_CONT ".\n");
 }
 
 /* toi_get_modules

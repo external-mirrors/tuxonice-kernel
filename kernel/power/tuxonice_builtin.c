@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2004-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2004-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * This file is released under the GPLv2.
  */
@@ -261,11 +261,12 @@ int toi_lowlevel_builtin(void)
   save_processor_state();
   trace_suspend_resume(TPS("machine_suspend"), PM_EVENT_HIBERNATE, true);
   error = swsusp_arch_suspend();
+  /* Resume time code appears here */
   restore_processor_state();
   trace_suspend_resume(TPS("machine_suspend"), PM_EVENT_HIBERNATE, false);
 
-  /* Restore control flow appears here */
-  if (!toi_in_hibernate) {
+  if (!in_suspend) {
+    events_check_enabled = false;
     copyback_high();
     set_toi_state(TOI_NOW_RESUMING);
   } else {
@@ -291,7 +292,6 @@ unsigned long toi_state = ((1 << TOI_BOOT_TIME) |
 /* The number of hibernates we have started (some may have been cancelled) */
 unsigned int nr_hibernates;
 int toi_running;
-__nosavedata int toi_in_hibernate;
 __nosavedata struct pbe *restore_highmem_pblist;
 
 int toi_trace_allocs;
@@ -347,7 +347,9 @@ void toi_generate_free_page_map(void)
 
       page = pfn_to_page(pfn);
 
-      ClearPageNosaveFree(page);
+      if (page) {
+        ClearPageNosaveFree(page);
+      }
     }
 
     for_each_migratetype_order(order, t) {
@@ -357,8 +359,12 @@ void toi_generate_free_page_map(void)
 
         pfn = page_to_pfn(list_entry(curr, struct page,
               lru));
-        for (j = 0; j < (1UL << order); j++)
-          SetPageNosaveFree(pfn_to_page(pfn + j));
+        for (j = 0; j < (1UL << order); j++) {
+          struct page *page = pfn_to_online_page(pfn + j);
+          if (page) {
+            SetPageNosaveFree(page);
+          }
+        }
       }
     }
 
@@ -369,9 +375,11 @@ void toi_generate_free_page_map(void)
       struct page *page;
       int t;
 
-      for (t = 0; t < MIGRATE_PCPTYPES; t++)
-        list_for_each_entry(page, &pcp->lists[t], lru)
+      for (t = 0; t < MIGRATE_PCPTYPES; t++) {
+        list_for_each_entry(page, &pcp->lists[t], lru) {
           SetPageNosaveFree(page);
+        }
+      }
     }
 
     spin_unlock_irqrestore(&zone->lock, flags);
@@ -388,7 +396,7 @@ int toi_size_of_free_region(struct zone *zone, unsigned long start_pfn)
   unsigned long this_pfn = start_pfn,
                 end_pfn = zone_end_pfn(zone);
 
-  while (pfn_valid(this_pfn) && this_pfn < end_pfn && PageNosaveFree(pfn_to_page(this_pfn)))
+  while (pfn_valid(this_pfn) && this_pfn < end_pfn && pfn_to_online_page(this_pfn) && PageNosaveFree(pfn_to_page(this_pfn)))
     this_pfn++;
 
   return this_pfn - start_pfn;

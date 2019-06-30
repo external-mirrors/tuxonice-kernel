@@ -1,7 +1,7 @@
 /*
  * kernel/power/tuxonice.h
  *
- * Copyright (C) 2004-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2004-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * This file is released under the GPLv2.
  *
@@ -19,7 +19,7 @@
 #include "tuxonice_pageflags.h"
 #include "power.h"
 
-#define TOI_CORE_VERSION "3.3"
+#define TOI_CORE_VERSION "4.0 beta 3"
 #define        TOI_HEADER_VERSION 3
 #define MY_BOOT_KERNEL_DATA_VERSION 4
 
@@ -41,8 +41,9 @@ struct toi_boot_kernel_data {
 
 extern struct toi_boot_kernel_data toi_bkd;
 
-/* Location of book kernel data struct in kernel being resumed */
+/* Location of boot kernel data struct in kernel being resumed */
 extern unsigned long boot_kernel_data_buffer;
+extern unsigned long orig_boot_kernel_data_buffer_pfn;
 
 /*                 == Action states ==                 */
 

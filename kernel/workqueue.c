@@ -5165,7 +5165,7 @@ bool freeze_workqueues_busy(void)
 		for_each_pwq(pwq, wq) {
 			WARN_ON_ONCE(pwq->nr_active < 0);
 			if (pwq->nr_active) {
-                                drain_workqueue(wq);
+				drain_workqueue(wq);
 			}
 		}
 		rcu_read_unlock();

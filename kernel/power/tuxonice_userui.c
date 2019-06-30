@@ -2,7 +2,7 @@
  * kernel/power/user_ui.c
  *
  * Copyright (C) 2005-2007 Bernard Blackham
- * Copyright (C) 2002-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2002-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * This file is released under the GPLv2.
  *
@@ -62,6 +62,10 @@ static int userui_wait_should_wake;
   userui_wait_should_wake = true; \
   wake_up_interruptible(&userui_wait_for_key); \
 }
+
+#ifdef CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER
+extern void dummycon_putc(struct vc_data *vc, int c, int ypos, int xpos);
+#endif
 
 /**
  * ui_nl_set_state - Update toi_action based on a message from userui.
@@ -558,6 +562,14 @@ static void userui_prepare_console(void)
     printk(KERN_INFO "TuxOnIce: Userui disabled.\n");
     return;
   }
+
+#ifdef CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER
+    console_lock();
+
+    // Make dummycon trigger the notifier chain. Args aren't used.
+    dummycon_putc((struct vc_data *) 0, 0, 0, 0);
+    console_unlock();
+#endif
 
   if (*ui_helper_data.program)
     toi_netlink_setup(&ui_helper_data);

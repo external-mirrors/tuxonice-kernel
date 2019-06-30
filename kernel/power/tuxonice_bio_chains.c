@@ -1,7 +1,7 @@
 /*
  * kernel/power/tuxonice_bio_devinfo.c
  *
- * Copyright (C) 2009-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2009-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * Distributed under GPLv2.
  *
@@ -835,8 +835,23 @@ int devices_of_same_priority(struct toi_bdev_info *this)
 int toi_bio_rw_page(int writing, struct page *page,
     int is_readahead, int free_group)
 {
-  int result = toi_end_of_stream(writing, 1);
-  struct toi_bdev_info *dev_info = toi_writer_posn.current_chain;
+  int result, bmap_shift;
+  struct toi_bdev_info *dev_info;
+  unsigned long offset;
+  struct block_device *bdev;
+  dev_t dev_t;
+
+  /*
+   * Take the mutex while we are getting a location in which to store the
+   * data and adding the page to the list. Released while actually doing
+   * the submission. We lock the page before releasing the mutex so another
+   * thread waiting on us doesn't think the read has already finished.
+   */
+  if (is_readahead) {
+    mutex_lock(&toi_bio_order_mutex);
+  }
+
+  result = toi_end_of_stream(writing, 1);
 
   if (result) {
     if (writing)
@@ -846,23 +861,46 @@ int toi_bio_rw_page(int writing, struct page *page,
       toi_message(TOI_BIO, TOI_VERBOSE, 0, "Seeking to "
           "read/write another page when stream has "
           "ended.");
+    if (is_readahead) {
+      mutex_unlock(&toi_bio_order_mutex);
+    }
     return -ENOSPC;
+  }
+
+  dev_info = toi_writer_posn.current_chain;
+  offset = dev_info->blocks.current_offset;
+  bmap_shift = dev_info->bmap_shift;
+  dev_t = dev_info->dev_t;
+  bdev = dev_info->bdev;
+
+  /* Ignore the result here - will check end of stream if come in again */
+  go_next_page(writing, 1);
+
+  lock_page(page);
+
+  if (is_readahead) {
+    if (!result) {
+      if (readahead_list_head)
+        readahead_list_tail->private = (unsigned long) page;
+      else
+        readahead_list_head = page;
+
+      readahead_list_tail = page;
+    }
+    mutex_unlock(&toi_bio_order_mutex);
   }
 
   toi_message(TOI_BIO, TOI_VERBOSE, 0,
       "%s %lx:%ld",
       writing ? "Write" : "Read",
-      dev_info->dev_t, dev_info->blocks.current_offset);
+      dev_t, offset);
 
-  result = toi_do_io(writing, dev_info->bdev,
-      dev_info->blocks.current_offset << dev_info->bmap_shift,
-      page, is_readahead, 0, free_group);
-
-  /* Ignore the result here - will check end of stream if come in again */
-  go_next_page(writing, 1);
+  result = toi_do_io(writing, bdev, offset << bmap_shift, page, true, false,
+        free_group);
 
   if (result)
     printk(KERN_ERR "toi_do_io returned %d.\n", result);
+
   return result;
 }
 

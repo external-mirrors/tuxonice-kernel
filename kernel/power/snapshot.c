@@ -160,8 +160,9 @@ static void *get_image_page(gfp_t gfp_mask, int safe_needed)
 {
 	void *res;
 
-        if (toi_running)
+        if (toi_running) {
             return (void *) toi_get_nonconflicting_page();
+        }
 
 	res = (void *)get_zeroed_page(gfp_mask);
 	if (safe_needed)
@@ -705,7 +706,7 @@ static int memory_bm_create(struct memory_bitmap *bm, gfp_t gfp_mask,
 	}
 
 	bm->p_list = ca.chain;
-        memory_bm_position_reset(bm);
+	memory_bm_position_reset(bm);
  Exit:
 	free_mem_extents(&mem_extents);
 	return error;

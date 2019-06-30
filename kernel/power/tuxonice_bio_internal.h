@@ -1,7 +1,7 @@
 /*
  * kernel/power/tuxonice_bio_internal.h
  *
- * Copyright (C) 2009-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2009-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * Distributed under GPLv2.
  *
@@ -28,6 +28,8 @@ dev_t get_header_dev_t(void);
 struct block_device *get_header_bdev(void);
 int toi_bio_allocate_storage(unsigned long request);
 void toi_bio_free_unused_storage(void);
+extern struct mutex toi_bio_order_mutex;
+extern struct page *readahead_list_head, *readahead_list_tail;
 
 /* Signature functions */
 #define HaveImage "HaveImage"

@@ -34,7 +34,7 @@ config HIBERNATE_CALLBACKS
 
 config HIBERNATION
 	bool "Hibernation (aka 'suspend to disk')"
-	depends on SWAP && ARCH_HIBERNATION_POSSIBLE
+	depends on SWAP && ARCH_HIBERNATION_POSSIBLE && SCSI_SCAN_ASYNC
 	select HIBERNATE_CALLBACKS
 	select LZO_COMPRESS
 	select LZO_DECOMPRESS
@@ -109,7 +109,7 @@ menuconfig TOI_CORE
 	---help---
 	  TuxOnIce is the 'new and improved' suspend support.
 
-	  See the TuxOnIce home page (tuxonice.net)
+	  See the TuxOnIce home page (nigelcunningham.com.au)
 	  for FAQs, HOWTOs and other documentation.
 
 	comment "Image Storage (you need at least one allocator)"

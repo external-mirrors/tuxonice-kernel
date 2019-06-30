@@ -1,7 +1,7 @@
 /*
  * kernel/power/tuxonice_cluster.c
  *
- * Copyright (C) 2006-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2006-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * This file is released under the GPLv2.
  *
@@ -715,7 +715,7 @@ void toi_initiate_cluster_hibernate(void)
     return;
 
   /* This code runs at resume time too! */
-  if (toi_in_hibernate)
+  if (in_suspend)
     result = do_toi_step(STEP_HIBERNATE_POWERDOWN);
 }
 

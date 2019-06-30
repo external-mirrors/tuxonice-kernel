@@ -25,7 +25,7 @@
  * Copyright (C) 1998-2001 Gabor Kuti <seasons@fornax.hu><BR>
  * Copyright (C) 1998,2001,2002 Pavel Machek <pavel@suse.cz><BR>
  * Copyright (C) 2002-2003 Florent Chabaud <fchabaud@free.fr><BR>
- * Copyright (C) 2002-2015 Nigel Cunningham (nigel at nigelcunningham com au)<BR>
+ * Copyright (C) 2002-2019 Nigel Cunningham (nigel at nigelcunningham com au)<BR>
  *
  * \section Credits
  *
@@ -106,6 +106,7 @@ int toi_trace_index;
 char tuxonice_signature[9] = "\xed\xc3\x02\xe9\x98\x56\xe5\x0c";
 
 unsigned long boot_kernel_data_buffer;
+unsigned long orig_boot_kernel_data_buffer_pfn;
 
 static char *result_strings[] = {
   "Hibernation was aborted",
@@ -153,6 +154,8 @@ static char *result_strings[] = {
  **/
 void toi_finish_anything(int hibernate_or_resume)
 {
+  int flag;
+
   toi_running = 0;
   toi_fs_info_free_preload();
   toi_cleanup_modules(hibernate_or_resume);
@@ -160,11 +163,20 @@ void toi_finish_anything(int hibernate_or_resume)
   if (hibernate_or_resume) {
     block_dump = block_dump_save;
     set_cpus_allowed_ptr(current, cpu_all_mask);
-    __pm_notifier_call_chain(PM_POST_HIBERNATION, tuxonice_nr_calls, NULL);
+    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
+      PM_POST_HIBERNATION : PM_POST_RESTORE;
+    __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
+    clear_toi_state(TOI_NOTIFIERS_PREPARE);
     pm_restore_console();
     toi_alloc_print_debug_stats();
     atomic_inc(&snapshot_device_available);
-    unlock_system_sleep();
+    if (hibernate_or_resume == SYSFS_HIBERNATE) {
+      unlock_system_sleep();
+    }
+    else {
+      mutex_unlock(&system_transition_mutex);
+    }
+    pm_autosleep_unlock();
   }
 
   set_fs(oldfs);
@@ -181,7 +193,7 @@ void toi_finish_anything(int hibernate_or_resume)
  **/
 int toi_start_anything(int hibernate_or_resume)
 {
-  int error;
+  int error, flag;
   mutex_lock(&tuxonice_in_use);
 
   oldfs = get_fs();
@@ -190,21 +202,30 @@ int toi_start_anything(int hibernate_or_resume)
   toi_trace_index = 0;
 
   if (hibernate_or_resume) {
-    lock_system_sleep();
+    pm_autosleep_lock();
+    if (hibernate_or_resume == SYSFS_HIBERNATE) {
+      lock_system_sleep();
+    }
+    else {
+      mutex_lock_nested(&system_transition_mutex, SINGLE_DEPTH_NESTING);
+    }
 
     if (!atomic_add_unless(&snapshot_device_available, -1, 0))
       goto snapshotdevice_unavailable;
 
     pm_prepare_console();
 
-    error = __pm_notifier_call_chain(PM_HIBERNATION_PREPARE, -1, &tuxonice_nr_calls);
+    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
+      PM_HIBERNATION_PREPARE : PM_RESTORE_PREPARE;
+
+    error = __pm_notifier_call_chain(flag, -1, &tuxonice_nr_calls);
     if (error) {
+      tuxonice_nr_calls--;
       goto notifier_chain_error;
     }
-  }
 
-  if (hibernate_or_resume == SYSFS_HIBERNATE)
     toi_print_modules();
+  }
 
   if (toi_get_modules()) {
     printk(KERN_INFO "TuxOnIce: Get modules failed!\n");
@@ -221,8 +242,9 @@ int toi_start_anything(int hibernate_or_resume)
   if (toi_initialise_modules_early(hibernate_or_resume))
     goto early_init_err;
 
-  if (!toiActiveAllocator)
+  if (!toiActiveAllocator) {
     toi_attempt_to_parse_resume_device(!hibernate_or_resume);
+  }
 
   if (!toi_initialise_modules_late(hibernate_or_resume)) {
     // Ensure we don't lock up when writing the header due to asking
@@ -243,13 +265,21 @@ get_modules_error:
   toi_put_modules();
 notifier_chain_error:
   if (hibernate_or_resume) {
-    __pm_notifier_call_chain(PM_POST_HIBERNATION, tuxonice_nr_calls, NULL);
+    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
+      PM_POST_HIBERNATION : PM_POST_RESTORE;
+    __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
     pm_restore_console();
+    atomic_inc(&snapshot_device_available);
   }
 snapshotdevice_unavailable:
   if (hibernate_or_resume) {
-    atomic_inc(&snapshot_device_available);
-    unlock_system_sleep();
+    if (hibernate_or_resume == SYSFS_HIBERNATE) {
+      unlock_system_sleep();
+    }
+    else {
+      mutex_unlock(&system_transition_mutex);
+    }
+    pm_autosleep_unlock();
   }
   set_fs(oldfs);
   mutex_unlock(&tuxonice_in_use);
@@ -278,7 +308,10 @@ static void mark_nosave_pages(void)
 
     for (pfn = region->start_pfn; pfn < region->end_pfn; pfn++)
       if (pfn_valid(pfn)) {
-        SetPageNosave(pfn_to_page(pfn));
+        struct page *page = pfn_to_online_page(pfn);
+        if (page) {
+          SetPageNosave(page);
+        }
       }
   }
 }
@@ -476,12 +509,6 @@ static void do_cleanup(int get_debug_info, int restarting)
       toiActiveAllocator->remove_image();
 
   free_bitmaps();
-  usermodehelper_enable();
-
-  if (test_toi_state(TOI_NOTIFIERS_PREPARE)) {
-    __pm_notifier_call_chain(PM_POST_HIBERNATION, tuxonice_nr_calls, NULL);
-    clear_toi_state(TOI_NOTIFIERS_PREPARE);
-  }
 
   if (buffer && i) {
     /* Printk can only handle 1023 bytes, including
@@ -572,14 +599,6 @@ static int toi_init(int restarting)
     toi_start_other_threads();
   }
 
-  result = usermodehelper_disable();
-  if (result) {
-    printk(KERN_ERR "TuxOnIce: Failed to disable usermode "
-        "helpers\n");
-    set_result_state(TOI_USERMODE_HELPERS_ERR);
-    return 1;
-  }
-
   boot_kernel_data_buffer = toi_get_zeroed_page(37, TOI_ATOMIC_GFP);
   if (!boot_kernel_data_buffer) {
     printk(KERN_ERR "TuxOnIce: Failed to allocate "
@@ -595,8 +614,8 @@ static int toi_init(int restarting)
  * can_hibernate - perform basic 'Can we hibernate?' tests
  *
  * Perform basic tests that must pass if we're going to be able to hibernate:
- * Can we get the pm_mutex? Is resume= valid (we need to know where to write
- * the image header).
+ * Can we get the system_transition_mutex? Is resume= valid (we need to know
+ * where to write the image header).
  **/
 static int can_hibernate(void)
 {
@@ -654,7 +673,7 @@ static int do_post_image_write(void)
  * are that processes have been frozen and sufficient memory is available.
  *
  * We also exit through here at resume time, coming back from toi_hibernate
- * after the atomic restore. This is the reason for the toi_in_hibernate
+ * after the atomic restore. This is the reason for the in_suspend
  * test.
  **/
 static int __save_image(void)
@@ -671,42 +690,47 @@ static int __save_image(void)
 
   temp_result = write_pageset(&pagedir2);
 
-  if (temp_result == -1 || test_result_state(TOI_ABORTED))
+  if (temp_result == -1 || test_result_state(TOI_ABORTED)) {
     return 1;
+  }
 
   toi_cond_pause(1, "About to copy pageset 1.");
 
-  if (test_result_state(TOI_ABORTED))
+  if (test_result_state(TOI_ABORTED)) {
     return 1;
+  }
 
   toi_deactivate_storage(1);
 
   toi_prepare_status(DONT_CLEAR_BAR, "Doing atomic copy/restore.");
 
-  toi_in_hibernate = 1;
+  in_suspend = 1;
 
-  if (toi_go_atomic(PMSG_FREEZE, 1))
+  if (toi_go_atomic(PMSG_FREEZE, 1)) {
     goto Failed;
+  }
 
   temp_result = toi_hibernate();
 
 #ifdef CONFIG_KGDB
-  if (test_action_state(TOI_POST_RESUME_BREAKPOINT))
+  if (test_action_state(TOI_POST_RESUME_BREAKPOINT)) {
     kgdb_breakpoint();
+  }
 #endif
 
-  if (!temp_result)
+  if (!temp_result) {
     did_copy = 1;
+  }
 
   /* We return here at resume time too! */
-  toi_end_atomic(ATOMIC_ALL_STEPS, toi_in_hibernate, temp_result);
+  toi_end_atomic(ATOMIC_ALL_STEPS, in_suspend, temp_result);
 
 Failed:
   if (toi_activate_storage(1))
     panic("Failed to reactivate our storage.");
 
   /* Resume time? */
-  if (!toi_in_hibernate) {
+  if (!in_suspend) {
     copyback_post();
     return 0;
   }
@@ -966,7 +990,7 @@ int do_toi_step(int step)
       return toi_atomic_restore();
     case STEP_RESUME_ALT_IMAGE:
       printk(KERN_INFO "Trying to resume alternate image.\n");
-      toi_in_hibernate = 0;
+      in_suspend = 0;
       save_restore_alt_param(SAVE, NOQUIET);
       prepare_restore_load_alt_image(1);
       if (!do_check_can_resume()) {
@@ -1005,7 +1029,6 @@ void toi_try_resume(void)
   set_toi_state(TOI_TRYING_TO_RESUME);
   resume_attempted = 1;
 
-  current->flags |= PF_MEMALLOC;
   toi_start_other_threads();
 
   if (do_toi_step(STEP_RESUME_CAN_RESUME) &&
@@ -1014,8 +1037,6 @@ void toi_try_resume(void)
 
   toi_stop_other_threads();
   do_cleanup(0, 0);
-
-  current->flags &= ~PF_MEMALLOC;
 
   clear_toi_state(TOI_IGNORE_LOGLEVEL);
   clear_toi_state(TOI_TRYING_TO_RESUME);
@@ -1040,8 +1061,9 @@ static void toi_sys_power_disk_try_resume(void)
    */
   lockdep_off();
 
-  if (toi_start_anything(SYSFS_RESUMING))
+  if (toi_start_anything(SYSFS_RESUMING)) {
     goto out;
+  }
 
   toi_try_resume();
 
@@ -1080,8 +1102,6 @@ int toi_try_hibernate(void)
     sys_power_disk = 1;
   }
 
-  current->flags |= PF_MEMALLOC;
-
   if (test_toi_state(TOI_CLUSTER_MODE)) {
     toi_initiate_cluster_hibernate();
     goto out;
@@ -1116,14 +1136,13 @@ prepare:
   }
 
   /* This code runs at resume time too! */
-  if (!result && toi_in_hibernate)
+  if (!result && in_suspend)
     result = do_toi_step(STEP_HIBERNATE_POWERDOWN);
 
 out_restore_gfp_mask:
   pm_restore_gfp_mask();
 out:
   do_cleanup(1, 0);
-  current->flags &= ~PF_MEMALLOC;
 
   if (sys_power_disk)
     toi_finish_anything(SYSFS_HIBERNATING);
@@ -1290,7 +1309,7 @@ static __init int core_load(void)
       numfiles = sizeof(sysfs_params) / sizeof(struct toi_sysfs_data);
 
   printk(KERN_INFO "TuxOnIce " TOI_CORE_VERSION
-      " (http://tuxonice.net)\n");
+      " (https://nigelcunningham.com.au)\n");
 
   if (!hibernation_available()) {
     printk(KERN_INFO "TuxOnIce disabled due to request for hibernation"

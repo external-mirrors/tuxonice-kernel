@@ -1,7 +1,7 @@
 /*
  * kernel/power/tuxonice_prune.c
  *
- * Copyright (C) 2012 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2012-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * This file is released under the GPLv2.
  *

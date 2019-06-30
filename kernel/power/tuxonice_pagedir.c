@@ -4,7 +4,7 @@
  * Copyright (C) 1998-2001 Gabor Kuti <seasons@fornax.hu>
  * Copyright (C) 1998,2001,2002 Pavel Machek <pavel@suse.cz>
  * Copyright (C) 2002-2003 Florent Chabaud <fchabaud@free.fr>
- * Copyright (C) 2006-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2006-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * This file is released under the GPLv2.
  *
@@ -73,8 +73,8 @@ struct page *___toi_get_nonconflicting_page(int can_be_highmem)
     do {
       ptoi_pfn = memory_bm_next_pfn(pageset2_map, 0);
       if (ptoi_pfn != BM_END_OF_MAP) {
-        page = pfn_to_page(ptoi_pfn);
-        if (!PagePageset1(page) &&
+        page = pfn_to_online_page(ptoi_pfn);
+        if (page && !PagePageset1(page) &&
             (can_be_highmem || !PageHighMem(page)))
           return page;
       }
@@ -188,7 +188,21 @@ int toi_get_pageset1_load_addresses(void)
       flags &= ~__GFP_HIGHMEM;
 
     page = toi_alloc_page(30, flags);
-    BUG_ON(!page);
+    if (!page) {
+      result = -ENOMEM;
+
+      // Free pages that were allocated already.
+      for (pfn = memory_bm_next_pfn(pageset1_copy_map, 0); pfn != BM_END_OF_MAP;
+          pfn = memory_bm_next_pfn(pageset1_copy_map, 0)) {
+        int is_high;
+        page = pfn_to_page(pfn);
+        is_high = PageHighMem(page);
+
+        toi__free_page(30, page);
+      }
+
+      goto out;
+    }
 
     SetPagePageset1Copy(page);
     is_high = PageHighMem(page);
@@ -279,7 +293,8 @@ int toi_get_pageset1_load_addresses(void)
       do {
         orig_low_pfn = memory_bm_next_pfn(pageset1_map, 0);
         BUG_ON(orig_low_pfn == BM_END_OF_MAP);
-        orig_page = pfn_to_page(orig_low_pfn);
+        orig_page = pfn_to_online_page(orig_low_pfn);
+        BUG_ON(!orig_page);
       } while (PageHighMem(orig_page) ||
           PagePageset1Copy(orig_page));
 
@@ -338,7 +353,7 @@ int add_boot_kernel_data_pbe(void)
   memcpy(this_low_pbe->address, &toi_bkd, sizeof(toi_bkd));
 
   *last_low_pbe_ptr = this_low_pbe;
-  this_low_pbe->orig_address = (char *) boot_kernel_data_buffer;
+  this_low_pbe->orig_address = page_address(pfn_to_page(orig_boot_kernel_data_buffer_pfn));
   this_low_pbe->next = NULL;
   return 0;
 }

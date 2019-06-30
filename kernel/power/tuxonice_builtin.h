@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2004-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2004-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * This file is released under the GPLv2.
  */
@@ -8,7 +8,6 @@
 extern struct toi_core_fns *toi_core_fns;
 extern unsigned long toi_compress_bytes_in, toi_compress_bytes_out;
 extern unsigned int nr_hibernates;
-extern int toi_in_hibernate;
 
 extern __nosavedata struct pbe *restore_highmem_pblist;
 

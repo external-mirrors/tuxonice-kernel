@@ -4,7 +4,7 @@
  * Copyright (C) 1998-2001 Gabor Kuti <seasons@fornax.hu>
  * Copyright (C) 1998,2001,2002 Pavel Machek <pavel@suse.cz>
  * Copyright (C) 2002-2003 Florent Chabaud <fchabaud@free.fr>
- * Copyright (C) 2002-2015 Nigel Cunningham (nigel at nigelcunningham com au)
+ * Copyright (C) 2002-2019 Nigel Cunningham (nigel at nigelcunningham com au)
  *
  * This file is released under the GPLv2.
  *
@@ -239,7 +239,7 @@ static int fill_toi_header(struct toi_header *sh)
   sh->root_fs = current->fs->root.mnt->mnt_sb->s_dev;
   for (i = 0; i < 4; i++)
     sh->io_time[i/2][i%2] = toi_bkd.toi_io_time[i/2][i%2];
-  sh->bkd = boot_kernel_data_buffer;
+  sh->bkd = page_to_pfn(virt_to_page(boot_kernel_data_buffer));
   return 0;
 }
 
@@ -429,22 +429,24 @@ static int write_next_page(unsigned long *data_pfn, int *my_io_index,
   *my_io_index = io_finish_at - atomic_sub_return(1, &io_count);
 
   memory_bm_clear_bit(io_map, 0, *data_pfn);
+
+  if (io_pageset == 1)
+    *write_pfn = memory_bm_next_pfn(pageset1_map, 0);
+
+  mutex_unlock(&io_mutex);
+
   page = pfn_to_page(*data_pfn);
 
   was_present = kernel_page_present(page);
   if (!was_present)
     kernel_map_pages(page, 1, 1);
 
-  if (io_pageset == 1)
-    *write_pfn = memory_bm_next_pfn(pageset1_map, 0);
-  else {
+  if (io_pageset == 2) {
     *write_pfn = *data_pfn;
     *my_checksum_locn = tuxonice_get_next_checksum();
   }
 
   TOI_TRACE_DEBUG(*data_pfn, "_PS%d_write %d", io_pageset, *my_io_index);
-
-  mutex_unlock(&io_mutex);
 
   if (io_pageset == 2 && tuxonice_calc_checksum(page, *my_checksum_locn))
     return 1;
@@ -482,8 +484,6 @@ static int read_next_page(int *my_io_index, unsigned long *write_pfn,
 
   /* Start off assuming the page we read isn't resaved */
   *my_io_index = io_finish_at - atomic_sub_return(1, &io_count);
-
-  mutex_unlock(&io_mutex);
 
   /*
    * Are we aborting? If so, don't submit any more I/O as
@@ -602,16 +602,15 @@ static int worker_rw_loop(void *data)
   current->flags |= PF_NOFREEZE;
 
 top:
-  mutex_lock(&io_mutex);
-  thread_num = atomic_read(&toi_io_workers);
+  if (io_write) {
+    mutex_lock(&io_mutex);
+  }
+  thread_num = atomic_add_return(1, &toi_io_workers) - 1;
 
   cpumask_copy(&current->cpus_allowed, orig_mask);
   schedule();
 
-  atomic_inc(&toi_io_workers);
-
-  while (atomic_read(&io_count) >= atomic_read(&toi_io_workers) &&
-      !(io_write && test_result_state(TOI_ABORTED)) &&
+  while (!(io_write && test_result_state(TOI_ABORTED)) &&
       toi_worker_command == TOI_IO_WORKER_RUN) {
     if (!thread_num && jiffies > next_jiffies) {
       next_jiffies += HZ / 4;
@@ -635,7 +634,6 @@ top:
           buffer);
 
     if (result) {
-      mutex_lock(&io_mutex);
       /* Nothing to do? */
       if (result == -ENODATA) {
         toi_message(TOI_IO, TOI_VERBOSE, 0,
@@ -702,12 +700,16 @@ top:
      * Therefore we take the mutex before comparing and exiting.
      */
 
-    mutex_lock(&io_mutex);
+    if (io_write) {
+      mutex_lock(&io_mutex);
+    }
   }
 
   last_worker = atomic_dec_and_test(&toi_io_workers);
   toi_message(TOI_IO, TOI_VERBOSE, 0, "%d workers left.", atomic_read(&toi_io_workers));
-  mutex_unlock(&io_mutex);
+  if (io_write) {
+    mutex_unlock(&io_mutex);
+  }
 
   if ((unsigned long) data && toi_worker_command != TOI_IO_WORKER_EXIT) {
     /* Were we the last thread and we're using a flusher thread? */
@@ -759,7 +761,6 @@ int toi_start_other_threads(void)
       continue;
     }
     kthread_bind(p, cpu);
-    p->flags |= PF_MEMALLOC;
     wake_up_process(p);
     num_started++;
     atomic_inc(&toi_num_other_threads);
@@ -1596,8 +1597,8 @@ static int freeze_result;
 static void do_freeze(struct work_struct *dummy)
 {
   freeze_result = freeze_processes();
-  wake_up(&freeze_wait);
   trap_non_toi_io = 1;
+  wake_up(&freeze_wait);
 }
 
 static DECLARE_WORK(freeze_work, do_freeze);
@@ -1735,7 +1736,7 @@ static int __read_pageset1(void)
       toi_header->io_time[i/2][i%2];
 
   set_toi_state(TOI_BOOT_KERNEL);
-  boot_kernel_data_buffer = toi_header->bkd;
+  orig_boot_kernel_data_buffer_pfn = toi_header->bkd;
 
   read_if_version(1, toi_max_workers, "TuxOnIce max workers",
       goto out_remove_image);
@@ -1762,17 +1763,13 @@ static int __read_pageset1(void)
 
   set_toi_state(TOI_NOW_RESUMING);
 
-  result = pm_notifier_call_chain(PM_RESTORE_PREPARE);
-  if (result)
-    goto out_notifier_call_chain;;
-
-  if (usermodehelper_disable())
-    goto out_enable_usermodehelper;
-
   current->flags |= PF_NOFREEZE;
   freeze_result = FREEZE_IN_PROGRESS;
 
   schedule_work_on(cpumask_first(cpu_online_mask), &freeze_work);
+
+  lock_device_hotplug();
+  set_toi_state(TOI_DEVICE_HOTPLUG_LOCKED);
 
   toi_cond_pause(1, "About to read original pageset1 locations.");
 
@@ -1833,10 +1830,6 @@ out_thaw:
   wait_event(freeze_wait, freeze_result != FREEZE_IN_PROGRESS);
   trap_non_toi_io = 0;
   thaw_processes();
-out_enable_usermodehelper:
-  usermodehelper_enable();
-out_notifier_call_chain:
-  pm_notifier_call_chain(PM_POST_RESTORE);
   toi_cleanup_console();
 out_remove_image:
   result = -EINVAL;
