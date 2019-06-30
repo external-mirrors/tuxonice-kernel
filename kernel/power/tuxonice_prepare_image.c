@@ -168,8 +168,10 @@ static void toi_mark_task_as_pageset(struct task_struct *t, int pageset2)
     unsigned long posn;
 
     if (!vma->vm_start ||
-        vma->vm_flags & VM_PFNMAP)
+        vma->vm_flags & VM_PFNMAP ||
+        (pageset2 & (vma->vm_flags & VM_LOCKED))) {
       continue;
+    }
 
     for (posn = vma->vm_start; posn < vma->vm_end;
         posn += PAGE_SIZE) {
