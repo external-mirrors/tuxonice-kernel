@@ -72,6 +72,7 @@ enum {
   TOI_POST_RESUME_BREAKPOINT,
   TOI_NO_READAHEAD,
   TOI_TRACE_DEBUG_ON,
+  TOI_PLATFORM_MODE,
 };
 
 extern unsigned long toi_bootflags_mask;

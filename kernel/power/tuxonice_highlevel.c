@@ -1283,6 +1283,8 @@ static struct toi_sysfs_data sysfs_params[] = {
       TOI_NO_READAHEAD, 0),
   SYSFS_BIT("trace_debug_on", SYSFS_RW, &toi_bkd.toi_action,
       TOI_TRACE_DEBUG_ON, 0),
+  SYSFS_BIT("platform_mode", SYSFS_RW, &toi_bkd.toi_action,
+      TOI_PLATFORM_MODE, 0),
 #ifdef CONFIG_TOI_KEEP_IMAGE
   SYSFS_BIT("keep_image", SYSFS_RW , &toi_bkd.toi_action, TOI_KEEP_IMAGE,
       0),

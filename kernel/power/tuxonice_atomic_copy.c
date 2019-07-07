@@ -338,9 +338,11 @@ Failed:
  **/
 int toi_go_atomic(pm_message_t state, int suspend_time)
 {
+  int platform_mode = test_action_state(TOI_PLATFORM_MODE);
+
   if (suspend_time) {
     pm_suspend_clear_flags();
-    if (platform_begin(0)) {
+    if (platform_begin(platform_mode)) {
       set_abort_result(TOI_PLATFORM_PREP_FAILED);
       toi_end_atomic(ATOMIC_STEP_PLATFORM_END, suspend_time, 3);
       return 1;
@@ -387,10 +389,10 @@ int toi_go_atomic(pm_message_t state, int suspend_time)
   }
 
   if (suspend_time) {
-    if (platform_pre_snapshot(0))
+    if (platform_pre_snapshot(platform_mode))
       set_abort_result(TOI_PRE_SNAPSHOT_FAILED);
   } else {
-    if (platform_pre_restore(0))
+    if (platform_pre_restore(platform_mode))
       set_abort_result(TOI_PRE_RESTORE_FAILED);
   }
 
@@ -432,12 +434,13 @@ int toi_go_atomic(pm_message_t state, int suspend_time)
  **/
 void toi_end_atomic(int stage, int suspend_time, int error)
 {
+  int platform_mode = test_action_state(TOI_PLATFORM_MODE);
   pm_message_t msg = suspend_time ? (error ? PMSG_RECOVER : PMSG_THAW) :
     PMSG_RESTORE;
 
   switch (stage) {
     case ATOMIC_ALL_STEPS:
-      platform_leave(0);
+      platform_leave(platform_mode);
     case ATOMIC_STEP_SYSCORE_RESUME:
       if (suspend_time && error) {
         touch_softlockup_watchdog();
@@ -453,14 +456,14 @@ void toi_end_atomic(int stage, int suspend_time, int error)
       }
     case ATOMIC_STEP_PLATFORM_FINISH:
       if (!suspend_time && (error & 2)) {
-        platform_restore_cleanup(0);
+        platform_restore_cleanup(platform_mode);
       } else {
-        platform_finish(0);
+        platform_finish(platform_mode);
       }
       dpm_resume_start(msg);
     case ATOMIC_STEP_DEVICE_RESUME:
       if (suspend_time && (error & 2)) {
-        platform_recover(0);
+        platform_recover(platform_mode);
       }
       dpm_resume(msg);
       if (error || !toi_in_suspend()) {
@@ -470,7 +473,7 @@ void toi_end_atomic(int stage, int suspend_time, int error)
     case ATOMIC_STEP_DPM_COMPLETE:
       dpm_complete(msg);
     case ATOMIC_STEP_PLATFORM_END:
-      platform_end(0);
+      platform_end(platform_mode);
 
       toi_prepare_status(DONT_CLEAR_BAR, "Post atomic.");
   }
