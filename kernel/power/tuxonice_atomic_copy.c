@@ -342,10 +342,15 @@ int toi_go_atomic(pm_message_t state, int suspend_time)
 
   if (suspend_time) {
     pm_suspend_clear_flags();
+    thaw_kernel_threads();
     if (platform_begin(platform_mode)) {
       set_abort_result(TOI_PLATFORM_PREP_FAILED);
       toi_end_atomic(ATOMIC_STEP_PLATFORM_END, suspend_time, 3);
       return 1;
+    }
+    if (freeze_kernel_threads()) {
+      set_abort_result(TOI_DPM_PREPARE_FAILED);
+      toi_end_atomic(ATOMIC_STEP_PLATFORM_END, suspend_time, 3);
     }
 
     if (dpm_prepare(PMSG_FREEZE)) {
