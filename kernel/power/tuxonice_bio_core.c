@@ -829,7 +829,7 @@ static int toi_start_one_readahead(int dedicated_thread)
     }
   }
 
-  result = toi_bio_rw_page(READ, virt_to_page(buffer), 1, 0);
+  result = toi_bio_rw_page(READ, virt_to_page(buffer), 0);
 
   if (result) {
     printk("toi_start_one_readahead: toi_bio_rw_page returned %d.\n", result);
@@ -1006,7 +1006,7 @@ top:
      * Protected by the mutex above - writes won't be out of order.
      */
     if (!result)
-      result = toi_bio_rw_page(WRITE, page, 0, 11);
+      result = toi_bio_rw_page(WRITE, page, 11);
 
     /*
      * If writing the page failed, don't drop out.

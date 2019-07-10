@@ -825,7 +825,6 @@ int devices_of_same_priority(struct toi_bdev_info *this)
  * toi_bio_rw_page - do i/o on the next disk page in the image
  * @writing: Whether reading or writing.
  * @page: Page to do i/o on.
- * @is_readahead: Whether we're doing readahead
  * @free_group: The group used in allocating the page
  *
  * Submit a page for reading or writing, possibly readahead.
@@ -833,7 +832,7 @@ int devices_of_same_priority(struct toi_bdev_info *this)
  * be freed on completion of the bio if we're writing the page.
  **/
 int toi_bio_rw_page(int writing, struct page *page,
-    int is_readahead, int free_group)
+    int free_group)
 {
   int result, bmap_shift;
   struct toi_bdev_info *dev_info;
@@ -847,21 +846,21 @@ int toi_bio_rw_page(int writing, struct page *page,
    * the submission. We lock the page before releasing the mutex so another
    * thread waiting on us doesn't think the read has already finished.
    */
-  if (is_readahead) {
+  if (!writing) {
     mutex_lock(&toi_bio_order_mutex);
   }
 
   result = toi_end_of_stream(writing, 1);
 
   if (result) {
-    if (writing)
+    if (writing) {
       abort_hibernate(TOI_INSUFFICIENT_STORAGE,
           "Insufficient storage for your image.");
-    else
+    }
+    else {
       toi_message(TOI_BIO, TOI_VERBOSE, 0, "Seeking to "
           "read/write another page when stream has "
           "ended.");
-    if (is_readahead) {
       mutex_unlock(&toi_bio_order_mutex);
     }
     return -ENOSPC;
@@ -878,15 +877,15 @@ int toi_bio_rw_page(int writing, struct page *page,
 
   lock_page(page);
 
-  if (is_readahead) {
-    if (!result) {
-      if (readahead_list_head)
-        readahead_list_tail->private = (unsigned long) page;
-      else
-        readahead_list_head = page;
-
-      readahead_list_tail = page;
+  if (!writing) {
+    if (readahead_list_head) {
+      readahead_list_tail->private = (unsigned long) page;
     }
+    else {
+      readahead_list_head = page;
+    }
+
+    readahead_list_tail = page;
     mutex_unlock(&toi_bio_order_mutex);
   }
 
