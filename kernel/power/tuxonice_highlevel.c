@@ -223,6 +223,8 @@ int toi_start_anything(int hibernate_or_resume)
       tuxonice_nr_calls--;
       goto notifier_chain_error;
     }
+    set_toi_state(TOI_NOTIFIERS_PREPARE);
+
 
     toi_print_modules();
   }
@@ -586,13 +588,6 @@ static int toi_init(int restarting)
 
   if (!restarting)
     toi_prepare_console();
-
-  result = __pm_notifier_call_chain(PM_HIBERNATION_PREPARE, -1, &tuxonice_nr_calls);
-  if (result) {
-    set_result_state(TOI_NOTIFIERS_PREPARE_FAILED);
-    return 1;
-  }
-  set_toi_state(TOI_NOTIFIERS_PREPARE);
 
   if (!restarting) {
     printk(KERN_ERR "Starting other threads.");
