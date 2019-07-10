@@ -1128,7 +1128,7 @@ static int toi_bio_read_page(unsigned long *pfn, int buf_type,
    * Only call start_new_readahead if we don't have a dedicated thread
    * or there's a queue flusher and we're it.
    */
-  if ((!toi_queue_flusher || current == toi_queue_flusher) &&
+  if (((!toi_queue_flusher && (TOTAL_OUTSTANDING_IO < target_outstanding_io)) || current == toi_queue_flusher) &&
       !test_action_state(TOI_NO_READAHEAD)) {
     int result2 = toi_start_new_readahead(!!toi_queue_flusher);
     if (result2) {
