@@ -155,7 +155,7 @@ menuconfig TOI_CORE
 		depends on TOI_CORE && NET && (VT || SERIAL_CONSOLE)
 		default y
 		---help---
-		  This option enabled support for a userspace based user interface
+		  This option enables support for a userspace based user interface
 		  to TuxOnIce, which allows you to have a nice display while suspending
 		  and resuming, and also enables features such as pressing escape to
 		  cancel a cycle or interactive debugging.
