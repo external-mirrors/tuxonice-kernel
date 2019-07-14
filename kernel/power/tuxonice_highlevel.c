@@ -226,10 +226,6 @@ int toi_start_anything(int hibernate_or_resume)
     goto get_modules_error;
   }
 
-  if (!toiActiveAllocator) {
-    toi_attempt_to_parse_resume_device(!hibernate_or_resume);
-  }
-
   if (!toi_initialise_modules_late(hibernate_or_resume)) {
 
     toi_running = 1; /* For the swsusp code we use :< */
