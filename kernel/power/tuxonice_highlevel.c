@@ -158,103 +158,10 @@ void toi_finish_anything(int hibernate_or_resume)
   toi_cleanup_modules(hibernate_or_resume);
   toi_put_modules();
   if (hibernate_or_resume) {
-    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
-      PM_POST_HIBERNATION : PM_POST_RESTORE;
-    __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
-    clear_toi_state(TOI_NOTIFIERS_PREPARE);
-    pm_restore_console();
-    atomic_inc(&snapshot_device_available);
-    if (hibernate_or_resume == SYSFS_HIBERNATE) {
-      unlock_system_sleep();
-    }
-    else {
-      mutex_unlock(&system_transition_mutex);
-    }
     pm_autosleep_unlock();
   }
 
   set_fs(oldfs);
-}
-
-/**
- * toi_start_anything - basic initialisation for TuxOnIce
- * @toi_or_resume:        Whether starting a cycle or attempt at resuming.
- *
- * Our basic initialisation routine. Take references on modules, use the
- * kernel segment, recheck resume= if no active allocator is set, initialise
- * modules, save and reset block_dump and ensure we're running on CPU0.
- **/
-int toi_start_anything(int hibernate_or_resume)
-{
-  int error, flag;
-
-  oldfs = get_fs();
-  set_fs(KERNEL_DS);
-
-  toi_trace_index = 0;
-
-  if (hibernate_or_resume) {
-    pm_autosleep_lock();
-    if (hibernate_or_resume == SYSFS_HIBERNATE) {
-      lock_system_sleep();
-    }
-    else {
-      mutex_lock_nested(&system_transition_mutex, SINGLE_DEPTH_NESTING);
-    }
-
-    if (!atomic_add_unless(&snapshot_device_available, -1, 0))
-      goto snapshotdevice_unavailable;
-
-    pm_prepare_console();
-
-    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
-      PM_HIBERNATION_PREPARE : PM_RESTORE_PREPARE;
-
-    error = __pm_notifier_call_chain(flag, -1, &tuxonice_nr_calls);
-    if (error) {
-      tuxonice_nr_calls--;
-      goto notifier_chain_error;
-    }
-    set_toi_state(TOI_NOTIFIERS_PREPARE);
-
-
-  }
-
-  if (toi_get_modules()) {
-    printk(KERN_INFO "TuxOnIce: Get modules failed!\n");
-    goto get_modules_error;
-  }
-
-  if (!toi_initialise_modules_late(hibernate_or_resume)) {
-
-    toi_running = 1; /* For the swsusp code we use :< */
-    return 0;
-  }
-
-  toi_cleanup_modules(hibernate_or_resume);
-early_init_err:
-get_modules_error:
-  toi_put_modules();
-notifier_chain_error:
-  if (hibernate_or_resume) {
-    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
-      PM_POST_HIBERNATION : PM_POST_RESTORE;
-    __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
-    pm_restore_console();
-    atomic_inc(&snapshot_device_available);
-  }
-snapshotdevice_unavailable:
-  if (hibernate_or_resume) {
-    if (hibernate_or_resume == SYSFS_HIBERNATE) {
-      unlock_system_sleep();
-    }
-    else {
-      mutex_unlock(&system_transition_mutex);
-    }
-    pm_autosleep_unlock();
-  }
-  set_fs(oldfs);
-  return -EBUSY;
 }
 
 /*
@@ -450,7 +357,6 @@ static void do_cleanup(int get_debug_info, int restarting)
   }
 
   if (test_toi_state(TOI_DEVICE_HOTPLUG_LOCKED)) {
-    unlock_device_hotplug();
     clear_toi_state(TOI_DEVICE_HOTPLUG_LOCKED);
   }
 
