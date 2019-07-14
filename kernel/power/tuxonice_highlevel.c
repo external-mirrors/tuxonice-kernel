@@ -219,7 +219,6 @@ int toi_start_anything(int hibernate_or_resume)
     set_toi_state(TOI_NOTIFIERS_PREPARE);
 
 
-    toi_print_modules();
   }
 
   if (toi_get_modules()) {

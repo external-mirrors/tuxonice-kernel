@@ -740,6 +740,7 @@ int hibernate(void)
 
 	/* Allocate memory management structures */
         if (test_action_state(TOI_REPLACE_SWSUSP)) {
+          toi_print_modules();
           if (!toi_initialise_modules_late(hibernate_or_resume)) {
             // Ensure we don't lock up when writing the header due to asking
             // external code to give us info about superblocks.
