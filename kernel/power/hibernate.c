@@ -739,13 +739,18 @@ int hibernate(void)
             cpumask_of(cpumask_first(cpu_online_mask)));
 
 	/* Allocate memory management structures */
-	error = create_basic_memory_bitmaps();
-	if (error)
-		goto Thaw;
+        if (test_action_state(TOI_REPLACE_SWSUSP)) {
           if (!toi_initialise_modules_late(hibernate_or_resume)) {
             // Ensure we don't lock up when writing the header due to asking
             // external code to give us info about superblocks.
             toi_fs_info_preload();
+          }
+        }
+        else {
+          error = create_basic_memory_bitmaps();
+          if (error)
+            goto Thaw;
+        }
 
 	error = hibernation_snapshot(hibernation_mode == HIBERNATION_PLATFORM);
 	if (error || freezer_test_done)
@@ -777,7 +782,11 @@ int hibernate(void)
 	}
 
  Free_bitmaps:
-	free_basic_memory_bitmaps();
+        if (test_action_state(TOI_REPLACE_SWSUSP)) {
+        }
+        else {
+          free_basic_memory_bitmaps();
+        }
  Thaw:
         set_cpus_allowed_ptr(current, cpu_all_mask);
 
