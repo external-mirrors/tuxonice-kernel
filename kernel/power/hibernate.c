@@ -738,6 +738,10 @@ int hibernate(void)
 	error = create_basic_memory_bitmaps();
 	if (error)
 		goto Thaw;
+          if (!toi_initialise_modules_late(hibernate_or_resume)) {
+            // Ensure we don't lock up when writing the header due to asking
+            // external code to give us info about superblocks.
+            toi_fs_info_preload();
 
 	error = hibernation_snapshot(hibernation_mode == HIBERNATION_PLATFORM);
 	if (error || freezer_test_done)
@@ -772,6 +776,10 @@ int hibernate(void)
 	free_basic_memory_bitmaps();
  Thaw:
         block_dump_save = block_dump;
+
+        if (test_action_state(TOI_REPLACE_SWSUSP)) {
+          toi_fs_info_free_preload();
+        }
 
 	unlock_device_hotplug();
 	if (snapshot_test) {

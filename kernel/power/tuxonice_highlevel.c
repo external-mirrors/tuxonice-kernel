@@ -155,7 +155,6 @@ void toi_finish_anything(int hibernate_or_resume)
   int flag;
 
   toi_running = 0;
-  toi_fs_info_free_preload();
   toi_cleanup_modules(hibernate_or_resume);
   toi_put_modules();
   if (hibernate_or_resume) {
@@ -242,9 +241,6 @@ int toi_start_anything(int hibernate_or_resume)
   }
 
   if (!toi_initialise_modules_late(hibernate_or_resume)) {
-    // Ensure we don't lock up when writing the header due to asking
-    // external code to give us info about superblocks.
-    toi_fs_info_preload();
 
     toi_running = 1; /* For the swsusp code we use :< */
     return 0;
