@@ -734,6 +734,10 @@ int hibernate(void)
 
         block_dump_save = block_dump;
         block_dump = 0;
+
+        set_cpus_allowed_ptr(current,
+            cpumask_of(cpumask_first(cpu_online_mask)));
+
 	/* Allocate memory management structures */
 	error = create_basic_memory_bitmaps();
 	if (error)
@@ -775,6 +779,8 @@ int hibernate(void)
  Free_bitmaps:
 	free_basic_memory_bitmaps();
  Thaw:
+        set_cpus_allowed_ptr(current, cpu_all_mask);
+
         block_dump_save = block_dump;
 
         if (test_action_state(TOI_REPLACE_SWSUSP)) {

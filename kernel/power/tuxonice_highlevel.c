@@ -158,7 +158,6 @@ void toi_finish_anything(int hibernate_or_resume)
   toi_cleanup_modules(hibernate_or_resume);
   toi_put_modules();
   if (hibernate_or_resume) {
-    set_cpus_allowed_ptr(current, cpu_all_mask);
     flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
       PM_POST_HIBERNATION : PM_POST_RESTORE;
     __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
@@ -228,11 +227,6 @@ int toi_start_anything(int hibernate_or_resume)
     goto get_modules_error;
   }
 
-  if (hibernate_or_resume) {
-    set_cpus_allowed_ptr(current,
-        cpumask_of(cpumask_first(cpu_online_mask)));
-  }
-
   if (toi_initialise_modules_early(hibernate_or_resume))
     goto early_init_err;
 
@@ -248,9 +242,6 @@ int toi_start_anything(int hibernate_or_resume)
 
   toi_cleanup_modules(hibernate_or_resume);
 early_init_err:
-  if (hibernate_or_resume) {
-    set_cpus_allowed_ptr(current, cpu_all_mask);
-  }
 get_modules_error:
   toi_put_modules();
 notifier_chain_error:
