@@ -322,7 +322,7 @@ static int get_toi_debug_info(const char *buffer, int count)
  * Cleanup after attempting to hibernate or resume, possibly getting
  * debugging info as we do so.
  **/
-static void do_cleanup(int get_debug_info, int restarting)
+void do_cleanup(int get_debug_info, int restarting)
 {
   int i = 0;
   char *buffer = NULL;
@@ -514,6 +514,99 @@ static int can_hibernate(void)
   return 1;
 }
 
+static void map_ps2_pages(int enable)
+{
+  unsigned long pfn = 0;
+
+  memory_bm_position_reset(pageset2_map);
+  pfn = memory_bm_next_pfn(pageset2_map, 0);
+
+  while (pfn != BM_END_OF_MAP) {
+    struct page *page = pfn_to_page(pfn);
+    kernel_map_pages(page, 1, enable);
+    pfn = memory_bm_next_pfn(pageset2_map, 0);
+  }
+}
+
+int toi_hibernate_pre_atomic_copy(void) {
+  int result = 0, retries = 0;
+
+  toi_print_modules();
+  result = toi_initialise_modules_early(true);
+
+  if (result) {
+    return result;
+  }
+
+  if (!toiActiveAllocator) {
+    toi_attempt_to_parse_resume_device(true);
+  }
+
+  result = toi_initialise_modules_late(true);
+
+  // Ensure we don't lock up when writing the header due to asking
+  // external code to give us info about superblocks.
+  if (!result) {
+    toi_fs_info_preload();
+  }
+
+  if (result) {
+    goto cleanup_modules;
+  }
+
+prepare:
+  result = do_toi_step(STEP_HIBERNATE_PREPARE_IMAGE);
+
+  if (result)
+    goto cleanup_modules;
+
+  map_ps2_pages(0);
+  toi_prepare_status(DONT_CLEAR_BAR, "Starting to save the image..");
+
+  toi_message(TOI_ANY_SECTION, TOI_LOW, 1,
+      " - Final values: %d and %d.",
+      pagedir1.size, pagedir2.size);
+
+  toi_cond_pause(1, "About to write pagedir2.");
+
+  result = write_pageset(&pagedir2);
+
+  if (result == -1 || test_result_state(TOI_ABORTED)) {
+    goto cleanup_modules;
+  }
+
+  toi_deactivate_storage(1);
+  map_ps2_pages(1);
+
+  if (test_result_state(TOI_EXTRA_PAGES_ALLOW_TOO_SMALL)) {
+    if (retries < 2) {
+      do_cleanup(0, 1);
+      retries++;
+      clear_result_state(TOI_ABORTED);
+      extra_pd1_pages_allowance = extra_pd1_pages_used + 500;
+      printk(KERN_INFO "Automatically adjusting the extra"
+          " pages allowance to %ld and restarting.\n",
+          extra_pd1_pages_allowance);
+      pm_restore_gfp_mask();
+      goto prepare;
+    }
+
+    printk(KERN_INFO "Adjusted extra pages allowance twice and "
+        "still couldn't hibernate successfully. Giving up.");
+  }
+
+  if (!result) {
+    toi_cond_pause(1, "About to copy pageset 1.");
+  }
+
+  return result;
+
+cleanup_modules:
+
+  toi_cleanup_modules(true);
+  return result;
+}
+
 /**
  * do_post_image_write - having written an image, figure out what to do next
  *
@@ -546,31 +639,10 @@ static int do_post_image_write(void)
  **/
 static int __save_image(void)
 {
-  int temp_result, did_copy = 0;
+  int temp_result = 0, did_copy = 0;
 
   toi_prepare_status(DONT_CLEAR_BAR, "Starting to save the image..");
 
-  toi_message(TOI_ANY_SECTION, TOI_LOW, 1,
-      " - Final values: %d and %d.",
-      pagedir1.size, pagedir2.size);
-
-  toi_cond_pause(1, "About to write pagedir2.");
-
-  temp_result = write_pageset(&pagedir2);
-
-  if (temp_result == -1 || test_result_state(TOI_ABORTED)) {
-    return 1;
-  }
-
-  toi_cond_pause(1, "About to copy pageset 1.");
-
-  if (test_result_state(TOI_ABORTED)) {
-    return 1;
-  }
-
-  toi_deactivate_storage(1);
-
-  toi_prepare_status(DONT_CLEAR_BAR, "Doing atomic copy/restore.");
 
   in_suspend = 1;
 
@@ -651,20 +723,6 @@ abort_reloading_pagedir_two:
         "a hibernate failed.");
 
   return 1;
-}
-
-static void map_ps2_pages(int enable)
-{
-  unsigned long pfn = 0;
-
-  memory_bm_position_reset(pageset2_map);
-  pfn = memory_bm_next_pfn(pageset2_map, 0);
-
-  while (pfn != BM_END_OF_MAP) {
-    struct page *page = pfn_to_page(pfn);
-    kernel_map_pages(page, 1, enable);
-    pfn = memory_bm_next_pfn(pageset2_map, 0);
-  }
 }
 
 /**
@@ -944,71 +1002,6 @@ static void toi_sys_power_disk_try_resume(void)
   // toi_finish_anything(SYSFS_RESUMING);
 // out:
   lockdep_on();
-}
-
-/**
- * toi_try_hibernate - try to start a hibernation cycle
- *
- * Start a hibernation cycle, coming in from either
- * echo > /sys/power/tuxonice/do_suspend
- *
- * or
- *
- * echo disk > /sys/power/state
- *
- * In the later case, we come in without pm_sem taken; in the
- * former, it has been taken.
- **/
-int toi_try_hibernate(void)
-{
-  int result = 0, sys_power_disk = 0, retries = 0;
-
-  if (test_toi_state(TOI_CLUSTER_MODE)) {
-    toi_initiate_cluster_hibernate();
-    goto out;
-  }
-
-prepare:
-  result = do_toi_step(STEP_HIBERNATE_PREPARE_IMAGE);
-
-  if (result)
-    goto out;
-
-  if (test_action_state(TOI_FREEZER_TEST))
-    goto out_restore_gfp_mask;
-
-  result = do_toi_step(STEP_HIBERNATE_SAVE_IMAGE);
-
-  if (test_result_state(TOI_EXTRA_PAGES_ALLOW_TOO_SMALL)) {
-    if (retries < 2) {
-      do_cleanup(0, 1);
-      retries++;
-      clear_result_state(TOI_ABORTED);
-      extra_pd1_pages_allowance = extra_pd1_pages_used + 500;
-      printk(KERN_INFO "Automatically adjusting the extra"
-          " pages allowance to %ld and restarting.\n",
-          extra_pd1_pages_allowance);
-      pm_restore_gfp_mask();
-      goto prepare;
-    }
-
-    printk(KERN_INFO "Adjusted extra pages allowance twice and "
-        "still couldn't hibernate successfully. Giving up.");
-  }
-
-  /* This code runs at resume time too! */
-  if (!result && in_suspend)
-    result = do_toi_step(STEP_HIBERNATE_POWERDOWN);
-
-out_restore_gfp_mask:
-  pm_restore_gfp_mask();
-out:
-  do_cleanup(1, 0);
-
-  if (sys_power_disk)
-    toi_finish_anything(SYSFS_HIBERNATING);
-
-  return result;
 }
 
 /*

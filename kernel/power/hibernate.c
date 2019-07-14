@@ -731,33 +731,22 @@ int hibernate(void)
 
 	lock_device_hotplug();
 
-        block_dump_save = block_dump;
-        block_dump = 0;
+	block_dump_save = block_dump;
+	block_dump = 0;
 
-        set_cpus_allowed_ptr(current,
-            cpumask_of(cpumask_first(cpu_online_mask)));
+	set_cpus_allowed_ptr(current,
+			cpumask_of(cpumask_first(cpu_online_mask)));
 
 	/* Allocate memory management structures */
-        if (test_action_state(TOI_REPLACE_SWSUSP)) {
-          toi_print_modules();
-          if (toi_initialise_modules_early(true))
-            goto Thaw;
+	if (test_action_state(TOI_REPLACE_SWSUSP)) {
+		error = toi_hibernate_pre_atomic_copy();
+	}
+	else {
+		error = create_basic_memory_bitmaps();
+	}
 
-          if (!toiActiveAllocator) {
-            toi_attempt_to_parse_resume_device(true);
-          }
-
-          if (!toi_initialise_modules_late(true)) {
-            // Ensure we don't lock up when writing the header due to asking
-            // external code to give us info about superblocks.
-            toi_fs_info_preload();
-          }
-        }
-        else {
-          error = create_basic_memory_bitmaps();
-          if (error)
-            goto Thaw;
-        }
+	if (error)
+		goto Thaw;
 
 	error = hibernation_snapshot(hibernation_mode == HIBERNATION_PLATFORM);
 	if (error || freezer_test_done)
@@ -766,60 +755,72 @@ int hibernate(void)
 	if (in_suspend) {
 		unsigned int flags = 0;
 
-		if (hibernation_mode == HIBERNATION_PLATFORM)
-			flags |= SF_PLATFORM_MODE;
-		if (nocompress)
-			flags |= SF_NOCOMPRESS_MODE;
-		else
-		        flags |= SF_CRC32_MODE;
-
-		pm_pr_dbg("Writing image.\n");
-		error = swsusp_write(flags);
-		swsusp_free();
-		if (!error) {
-			if (hibernation_mode == HIBERNATION_TEST_RESUME)
-				snapshot_test = true;
-			else
-				power_down();
+		if (test_action_state(TOI_REPLACE_SWSUSP)) {
+			error = do_toi_step(STEP_WRITE_PAGESET1);
+			if (!error) {
+				error = do_toi_step(STEP_HIBERNATE_POWERDOWN);
+			}
 		}
+		else {
+			if (hibernation_mode == HIBERNATION_PLATFORM)
+				flags |= SF_PLATFORM_MODE;
+			if (nocompress)
+				flags |= SF_NOCOMPRESS_MODE;
+			else
+				flags |= SF_CRC32_MODE;
+
+			pm_pr_dbg("Writing image.\n");
+			error = swsusp_write(flags);
+			swsusp_free();
+
+			if (!error) {
+				if (hibernation_mode == HIBERNATION_TEST_RESUME)
+					snapshot_test = true;
+				else
+					power_down();
+			}
+		}
+
 		in_suspend = 0;
 		pm_restore_gfp_mask();
 	} else {
 		pm_pr_dbg("Image restored successfully.\n");
 	}
 
- Free_bitmaps:
-        if (test_action_state(TOI_REPLACE_SWSUSP)) {
-        }
-        else {
-          free_basic_memory_bitmaps();
-        }
- Thaw:
-        set_cpus_allowed_ptr(current, cpu_all_mask);
-
-        block_dump_save = block_dump;
-
-        if (test_action_state(TOI_REPLACE_SWSUSP)) {
-          toi_alloc_print_debug_stats();
-          toi_fs_info_free_preload();
-        }
-
-	unlock_device_hotplug();
+Free_bitmaps:
+	if (test_action_state(TOI_REPLACE_SWSUSP)) {
+		do_cleanup(1, 0);
+	}
+	else {
+		free_basic_memory_bitmaps();
+	}
+Thaw:
 	if (snapshot_test) {
 		pm_pr_dbg("Checking hibernation image\n");
 		error = swsusp_check();
 		if (!error)
 			error = load_image_and_restore();
 	}
+
+	if (test_action_state(TOI_REPLACE_SWSUSP)) {
+		toi_alloc_print_debug_stats();
+		toi_fs_info_free_preload();
+	}
+
+	set_cpus_allowed_ptr(current, cpu_all_mask);
+
+	block_dump = block_dump_save;
+	unlock_device_hotplug();
+
 	thaw_processes();
 
 	/* Don't bother checking whether freezer_test_done is true */
 	freezer_test_done = false;
- Exit:
+Exit:
 	__pm_notifier_call_chain(PM_POST_HIBERNATION, nr_calls, NULL);
 	pm_restore_console();
 	atomic_inc(&snapshot_device_available);
- Unlock:
+Unlock:
 	unlock_system_sleep();
 	pr_info("hibernation exit\n");
 

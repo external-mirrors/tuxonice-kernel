@@ -1735,6 +1735,10 @@ int hibernate_preallocate_memory(void)
 	ktime_t start, stop;
 	int error;
 
+	if (test_action_state(TOI_REPLACE_SWSUSP)) {
+		return 0;
+	}
+
 	pr_info("Preallocating image memory... ");
 	start = ktime_get();
 
@@ -2006,8 +2010,9 @@ asmlinkage __visible int swsusp_save(void)
 {
 	unsigned int nr_pages, nr_highmem;
 
-        if (toi_running)
+	if (test_action_state(TOI_REPLACE_SWSUSP)) {
             return toi_post_context_save();
+	}
 
 	pr_info("Creating hibernation image:\n");
 

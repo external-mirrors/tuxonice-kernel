@@ -159,6 +159,7 @@ enum {
 
 enum {
   STEP_HIBERNATE_PREPARE_IMAGE,
+  STEP_WRITE_PAGESET1,
   STEP_HIBERNATE_SAVE_IMAGE,
   STEP_HIBERNATE_POWERDOWN,
   STEP_RESUME_CAN_RESUME,
@@ -207,6 +208,8 @@ extern char alt_resume_param[256];
 
 extern void copyback_post(void);
 extern int toi_hibernate(void);
+extern int toi_hibernate_pre_atomic_copy(void);
+extern void do_cleanup(int get_debug_info, int restarting);
 extern unsigned long extra_pd1_pages_used;
 
 extern void toi_early_boot_message(int can_erase_image, int default_answer,
