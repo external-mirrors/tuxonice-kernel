@@ -699,9 +699,6 @@ int hibernate(void)
 	int error, nr_calls = 0;
 	bool snapshot_test = false;
 
-	if (test_action_state(TOI_REPLACE_SWSUSP))
-		return try_tuxonice_hibernate();
-
 	if (!hibernation_available()) {
 		pm_pr_dbg("Hibernation not available.\n");
 		return -EPERM;
