@@ -801,6 +801,7 @@ int hibernate(void)
         block_dump_save = block_dump;
 
         if (test_action_state(TOI_REPLACE_SWSUSP)) {
+          toi_alloc_print_debug_stats();
           toi_fs_info_free_preload();
         }
 

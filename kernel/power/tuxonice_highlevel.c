@@ -163,7 +163,6 @@ void toi_finish_anything(int hibernate_or_resume)
     __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
     clear_toi_state(TOI_NOTIFIERS_PREPARE);
     pm_restore_console();
-    toi_alloc_print_debug_stats();
     atomic_inc(&snapshot_device_available);
     if (hibernate_or_resume == SYSFS_HIBERNATE) {
       unlock_system_sleep();
