@@ -226,9 +226,6 @@ int toi_start_anything(int hibernate_or_resume)
     goto get_modules_error;
   }
 
-  if (toi_initialise_modules_early(hibernate_or_resume))
-    goto early_init_err;
-
   if (!toiActiveAllocator) {
     toi_attempt_to_parse_resume_device(!hibernate_or_resume);
   }
