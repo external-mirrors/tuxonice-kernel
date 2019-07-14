@@ -96,7 +96,6 @@
 struct pagedir pagedir2 = {2};
 
 static mm_segment_t oldfs;
-static int tuxonice_nr_calls;
 
 int toi_trace_index;
 
@@ -152,8 +151,6 @@ static char *result_strings[] = {
  **/
 void toi_finish_anything(int hibernate_or_resume)
 {
-  int flag;
-
   toi_running = 0;
   toi_cleanup_modules(hibernate_or_resume);
   toi_put_modules();
@@ -932,9 +929,9 @@ static void toi_sys_power_disk_try_resume(void)
    */
   lockdep_off();
 
-  if (toi_start_anything(SYSFS_RESUMING)) {
-    goto out;
-  }
+  // if (toi_start_anything(SYSFS_RESUMING)) {
+  //   goto out;
+  // }
 
   toi_try_resume();
 
@@ -944,8 +941,8 @@ static void toi_sys_power_disk_try_resume(void)
    */
   clear_toi_state(TOI_BOOT_TIME);
 
-  toi_finish_anything(SYSFS_RESUMING);
-out:
+  // toi_finish_anything(SYSFS_RESUMING);
+// out:
   lockdep_on();
 }
 
@@ -1158,7 +1155,6 @@ static struct toi_sysfs_data sysfs_params[] = {
 static struct toi_core_fns my_fns = {
   .get_nonconflicting_page = __toi_get_nonconflicting_page,
   .post_context_save = __toi_post_context_save,
-  .try_hibernate = toi_try_hibernate,
   .try_resume = toi_sys_power_disk_try_resume,
 };
 

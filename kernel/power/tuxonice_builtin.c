@@ -217,14 +217,6 @@ int toi_post_context_save(void)
   return toi_core_fns->post_context_save();
 }
 
-int try_tuxonice_hibernate(void)
-{
-  if (!toi_core_fns)
-    return -ENODEV;
-
-  return toi_core_fns->try_hibernate();
-}
-
 static int num_resume_calls;
 #ifdef CONFIG_TOI_IGNORE_LATE_INITCALL
 static int ignore_late_initcall = 1;
