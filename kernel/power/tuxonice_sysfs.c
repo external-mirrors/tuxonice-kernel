@@ -26,11 +26,6 @@ static struct toi_sysfs_data sysfs_params[];
 
 #define to_sysfs_data(_attr) container_of(_attr, struct toi_sysfs_data, attr)
 
-static void toi_main_wrapper(void)
-{
-  toi_try_hibernate();
-}
-
 static ssize_t toi_attr_show(struct kobject *kobj, struct attribute *attr,
     char *page)
 {
@@ -219,7 +214,7 @@ struct kobject *tuxonice_kobj;
 
 static struct toi_sysfs_data sysfs_params[] = {
   SYSFS_CUSTOM("do_hibernate", SYSFS_WRITEONLY, NULL, NULL,
-      SYSFS_HIBERNATING, toi_main_wrapper),
+      SYSFS_HIBERNATING, hibernate),
   SYSFS_CUSTOM("do_resume", SYSFS_WRITEONLY, NULL, NULL,
       SYSFS_RESUMING, toi_try_resume)
 };
