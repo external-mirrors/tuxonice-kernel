@@ -48,11 +48,10 @@ struct ui_ops {
       const char *fmt, ...);
 };
 
-extern struct ui_ops *toi_current_ui;
+extern int toi_update_status(int val, int max, char *fmt, ...);
 
-#define toi_update_status(val, max, fmt, args...) \
-  (toi_current_ui ? (toi_current_ui->update_status) (val, max, fmt, ##args) : \
-   max)
+#ifdef CONFIG_TOI_USERUI
+extern struct ui_ops *toi_current_ui;
 
 #define toi_prepare_console(void) \
   do { if (toi_current_ui) \
@@ -72,11 +71,6 @@ extern struct ui_ops *toi_current_ui;
     } \
   } while (0)
 
-#define toi_cond_pause(pause, message) \
-  do { if (toi_current_ui) \
-    (toi_current_ui->cond_pause)(pause, message); \
-  } while (0)
-
 #define toi_prepare_status(clear, fmt, args...) \
   do { if (toi_current_ui) \
     (toi_current_ui->prepare_status)(clear, fmt, ##args); \
@@ -90,8 +84,27 @@ extern struct ui_ops *toi_current_ui;
     toi_current_ui->message(sn, lev, log, fmt, ##a); \
   } while (0)
 
+extern int toi_register_ui_ops(struct ui_ops *this_ui);
+#else
+#define toi_current_ui ((struct ui_ops *) (0))
+#define toi_prepare_console() do { } while (0)
+#define toi_cleanup_console() do { } while (0)
+#define abort_hibernate(result, fmt, args...) do { } while (0)
+#define toi_prepare_status(clear, fmt, args...) do { } while (0)
+#define toi_message(sn, lev, log, fmt, a...) do { } while (0)
+#endif
+
+#ifdef TOI_INTERACTIVE_DEBUGGING
+#define toi_cond_pause(pause, message) \
+  do { if (toi_current_ui) \
+    (toi_current_ui->cond_pause)(pause, message); \
+  } while (0)
+
+#else
+#define toi_cond_pause(pause, message) do { } while (0)
+#endif
+
 __exit void toi_ui_cleanup(void);
 extern int toi_ui_init(void);
 extern void toi_ui_exit(void);
-extern int toi_register_ui_ops(struct ui_ops *this_ui);
 extern void toi_remove_ui_ops(struct ui_ops *this_ui);

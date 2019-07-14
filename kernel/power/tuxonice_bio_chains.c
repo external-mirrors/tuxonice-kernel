@@ -632,7 +632,7 @@ int toi_load_extent_chain(int index, int *num_loaded)
     if (last)
       last->next = this;
     else {
-      char b1[32], b2[32], b3[32];
+      char __maybe_unused b1[32], b2[32], b3[32];
       /*
        * Open the bdev
        */

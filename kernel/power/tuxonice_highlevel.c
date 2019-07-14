@@ -568,7 +568,8 @@ static int check_still_keeping_image(void)
  **/
 static int toi_init(int restarting)
 {
-  int result, i, j;
+  int i, j;
+  int __maybe_unused result;
 
   toi_result = 0;
 
@@ -739,8 +740,8 @@ Failed:
       return 1;
   }
 
-  toi_update_status(pagedir2.size, pagedir1.size + pagedir2.size,
-      NULL);
+  temp_result =  pagedir1.size + pagedir2.size;
+  toi_update_status(pagedir2.size, temp_result, NULL);
 
   if (test_result_state(TOI_ABORTED))
     goto abort_reloading_pagedir_two;

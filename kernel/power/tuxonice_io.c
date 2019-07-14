@@ -526,7 +526,7 @@ static void use_read_page(unsigned long write_pfn, struct page *buffer)
   }
 
   if (!memory_bm_test_bit(io_map, cpu, write_pfn)) {
-    int test = !memory_bm_test_bit(io_map, cpu, write_pfn);
+    int __maybe_unused test = !memory_bm_test_bit(io_map, cpu, write_pfn);
     toi_message(TOI_IO, TOI_VERBOSE, 0, "Discard %ld (%d).", write_pfn, test);
     mutex_lock(&io_mutex);
     idx = atomic_add_return(1, &io_count);
@@ -1474,7 +1474,7 @@ static int fs_info_load_and_check(void)
 int write_image_header(void)
 {
   int ret;
-  int total = pagedir1.size + pagedir2.size+2;
+  int __maybe_unused total = pagedir1.size + pagedir2.size+2;
   char *header_buffer = NULL;
 
   /* Now prepare to write the header */

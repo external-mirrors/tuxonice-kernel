@@ -113,7 +113,7 @@ int toi_bio_mark_resume_attempted(int flag)
 int toi_bio_mark_have_image(void)
 {
   int result = 0;
-  char buf[32];
+  char __maybe_unused buf[32];
   struct fs_info *fs_info;
 
   toi_message(TOI_IO, TOI_VERBOSE, 0, "Recording that an image exists.");
