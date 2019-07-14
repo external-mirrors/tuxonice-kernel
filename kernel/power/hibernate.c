@@ -41,6 +41,7 @@ static int nocompress;
 static int noresume;
 static int nohibernate;
 static int resume_wait;
+static int block_dump_save;
 static unsigned int resume_delay;
 char resume_file[256] = CONFIG_PM_STD_PARTITION;
 dev_t swsusp_resume_device;
@@ -730,6 +731,9 @@ int hibernate(void)
 		goto Exit;
 
 	lock_device_hotplug();
+
+        block_dump_save = block_dump;
+        block_dump = 0;
 	/* Allocate memory management structures */
 	error = create_basic_memory_bitmaps();
 	if (error)
@@ -767,6 +771,8 @@ int hibernate(void)
  Free_bitmaps:
 	free_basic_memory_bitmaps();
  Thaw:
+        block_dump_save = block_dump;
+
 	unlock_device_hotplug();
 	if (snapshot_test) {
 		pm_pr_dbg("Checking hibernation image\n");

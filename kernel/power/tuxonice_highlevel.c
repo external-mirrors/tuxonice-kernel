@@ -96,7 +96,6 @@
 struct pagedir pagedir2 = {2};
 
 static mm_segment_t oldfs;
-static int block_dump_save;
 static int tuxonice_nr_calls;
 
 int toi_trace_index;
@@ -160,7 +159,6 @@ void toi_finish_anything(int hibernate_or_resume)
   toi_cleanup_modules(hibernate_or_resume);
   toi_put_modules();
   if (hibernate_or_resume) {
-    block_dump = block_dump_save;
     set_cpus_allowed_ptr(current, cpu_all_mask);
     flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
       PM_POST_HIBERNATION : PM_POST_RESTORE;
@@ -232,8 +230,6 @@ int toi_start_anything(int hibernate_or_resume)
   }
 
   if (hibernate_or_resume) {
-    block_dump_save = block_dump;
-    block_dump = 0;
     set_cpus_allowed_ptr(current,
         cpumask_of(cpumask_first(cpu_online_mask)));
   }
@@ -257,7 +253,6 @@ int toi_start_anything(int hibernate_or_resume)
   toi_cleanup_modules(hibernate_or_resume);
 early_init_err:
   if (hibernate_or_resume) {
-    block_dump_save = block_dump;
     set_cpus_allowed_ptr(current, cpu_all_mask);
   }
 get_modules_error:
