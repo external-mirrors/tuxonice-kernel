@@ -96,7 +96,6 @@
 struct pagedir pagedir2 = {2};
 
 static mm_segment_t oldfs;
-static DEFINE_MUTEX(tuxonice_in_use);
 static int block_dump_save;
 static int tuxonice_nr_calls;
 
@@ -180,7 +179,6 @@ void toi_finish_anything(int hibernate_or_resume)
   }
 
   set_fs(oldfs);
-  mutex_unlock(&tuxonice_in_use);
 }
 
 /**
@@ -194,7 +192,6 @@ void toi_finish_anything(int hibernate_or_resume)
 int toi_start_anything(int hibernate_or_resume)
 {
   int error, flag;
-  mutex_lock(&tuxonice_in_use);
 
   oldfs = get_fs();
   set_fs(KERNEL_DS);
@@ -284,7 +281,6 @@ snapshotdevice_unavailable:
     pm_autosleep_unlock();
   }
   set_fs(oldfs);
-  mutex_unlock(&tuxonice_in_use);
   return -EBUSY;
 }
 
@@ -1090,13 +1086,6 @@ out:
 int toi_try_hibernate(void)
 {
   int result = 0, sys_power_disk = 0, retries = 0;
-
-  if (!mutex_is_locked(&tuxonice_in_use)) {
-    /* Came in via /sys/power/disk */
-    if (toi_start_anything(SYSFS_HIBERNATING))
-      return -EBUSY;
-    sys_power_disk = 1;
-  }
 
   if (test_toi_state(TOI_CLUSTER_MODE)) {
     toi_initiate_cluster_hibernate();
