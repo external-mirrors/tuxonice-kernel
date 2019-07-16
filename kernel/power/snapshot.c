@@ -162,7 +162,7 @@ static void *get_image_page(gfp_t gfp_mask, int safe_needed)
 {
 	void *res;
 
-        if (toi_running) {
+        if (test_action_state(TOI_REPLACE_SWSUSP)) {
             return (void *) toi_get_nonconflicting_page();
         }
 

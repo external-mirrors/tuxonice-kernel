@@ -386,28 +386,6 @@ unsigned long real_nr_free_pages(unsigned long zone_idx_mask)
 }
 
 /*
- * Discover how much extra memory will be required by the drivers
- * when they're asked to hibernate. We can then ensure that amount
- * of memory is available when we really want it.
- */
-static void get_extra_pd1_allowance(void)
-{
-  unsigned long orig_num_free = real_nr_free_pages(all_zones_mask), final;
-
-  toi_prepare_status(CLEAR_BAR, "Finding allowance for drivers.");
-
-  if (toi_go_atomic(PMSG_FREEZE, 1))
-    return;
-
-  final = real_nr_free_pages(all_zones_mask);
-  toi_end_atomic(ATOMIC_ALL_STEPS, 1, 0);
-
-  extra_pd1_pages_allowance = (orig_num_free > final) ?
-    orig_num_free - final + MIN_EXTRA_PAGES_ALLOWANCE :
-    MIN_EXTRA_PAGES_ALLOWANCE;
-}
-
-/*
  * Amount of storage needed, possibly taking into account the
  * expected compression ratio and possibly also ignoring our
  * allowance for extra pages.
@@ -1022,9 +1000,6 @@ int toi_prepare_image(void)
 
   lock_device_hotplug();
   set_toi_state(TOI_DEVICE_HOTPLUG_LOCKED);
-
-  if (!extra_pd1_pages_allowance)
-    get_extra_pd1_allowance();
 
   storage_limit = toiActiveAllocator->storage_available();
 

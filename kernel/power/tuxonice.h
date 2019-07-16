@@ -77,6 +77,7 @@ enum {
 extern unsigned long toi_bootflags_mask;
 
 #define clear_action_state(bit) (test_and_clear_bit(bit, &toi_bkd.toi_action))
+#define set_action_state(bit) (set_bit(bit, &toi_bkd.toi_action))
 
 /*                 == Result states ==                 */
 
@@ -196,7 +197,6 @@ extern int toi_start_anything(int toi_or_resume);
 extern void toi_finish_anything(int toi_or_resume);
 
 extern int save_image_part1(void);
-extern int toi_atomic_restore(void);
 
 extern void toi_try_resume(void);
 
@@ -226,6 +226,8 @@ extern void toi_stop_other_threads(void);
 
 extern void toi_fs_info_preload(void);
 extern void toi_fs_info_free_preload(void);
+
+extern void free_pbe_list(struct pbe **list, int highmem);
 
 extern int toi_trace_index;
 #define TOI_TRACE_DEBUG(PFN, DESC, ...) \

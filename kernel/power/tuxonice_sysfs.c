@@ -201,6 +201,10 @@ static struct kobj_type toi_ktype = {
 
 struct kobject *tuxonice_kobj;
 
+static void toi_software_resume(void) {
+        software_resume();
+}
+
 /* Non-module sysfs entries.
  *
  * This array contains entries that are automatically registered at
@@ -209,7 +213,7 @@ struct kobject *tuxonice_kobj;
 
 static struct toi_sysfs_data sysfs_params[] = {
   SYSFS_CUSTOM("do_resume", SYSFS_WRITEONLY, NULL, NULL,
-      SYSFS_RESUMING, toi_try_resume)
+      SYSFS_RESUMING, toi_software_resume)
 };
 
 void remove_toi_sysdir(struct kobject *kobj)

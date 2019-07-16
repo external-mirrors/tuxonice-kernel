@@ -629,29 +629,13 @@ static int do_post_image_write(void)
 }
 
 /**
- * __save_image - do the hard work of saving the image
- *
- * High level routine for getting the image saved. The key assumptions made
- * are that processes have been frozen and sufficient memory is available.
- *
- * We also exit through here at resume time, coming back from toi_hibernate
- * after the atomic restore. This is the reason for the in_suspend
- * test.
+ * do_write_pageset1 - do the hard work of saving the image
  **/
-static int __save_image(void)
+static int do_write_pageset1(void)
 {
-  int temp_result = 0, did_copy = 0;
+  int result = 0, did_copy = 0;
 
-  toi_prepare_status(DONT_CLEAR_BAR, "Starting to save the image..");
-
-
-  in_suspend = 1;
-
-  if (toi_go_atomic(PMSG_FREEZE, 1)) {
-    goto Failed;
-  }
-
-  temp_result = toi_hibernate();
+  map_ps2_pages(0);
 
 #ifdef CONFIG_KGDB
   if (test_action_state(TOI_POST_RESUME_BREAKPOINT)) {
@@ -659,34 +643,29 @@ static int __save_image(void)
   }
 #endif
 
-  if (!temp_result) {
-    did_copy = 1;
-  }
-
-  /* We return here at resume time too! */
-  toi_end_atomic(ATOMIC_ALL_STEPS, in_suspend, temp_result);
-
-Failed:
   if (toi_activate_storage(1))
     panic("Failed to reactivate our storage.");
 
   /* Resume time? */
   if (!in_suspend) {
     copyback_post();
-    return 0;
+    result = 0;
+    goto out;
   }
 
   /* Nope. Hibernating. So, see if we can save the image... */
 
-  if (temp_result || test_result_state(TOI_ABORTED)) {
+  if (result || test_result_state(TOI_ABORTED)) {
     if (did_copy)
       goto abort_reloading_pagedir_two;
-    else
-      return 1;
+    else {
+      result = 1;
+      goto out;
+    }
   }
 
-  temp_result =  pagedir1.size + pagedir2.size;
-  toi_update_status(pagedir2.size, temp_result, NULL);
+  result =  pagedir1.size + pagedir2.size;
+  toi_update_status(pagedir2.size, result, NULL);
 
   if (test_result_state(TOI_ABORTED))
     goto abort_reloading_pagedir_two;
@@ -695,14 +674,16 @@ Failed:
 
   toi_message(TOI_ANY_SECTION, TOI_LOW, 1, "-- Writing pageset1");
 
-  temp_result = write_pageset(&pagedir1);
+  result = write_pageset(&pagedir1);
 
   /* We didn't overwrite any memory, so no reread needs to be done. */
   if (test_action_state(TOI_TEST_FILTER_SPEED) ||
-      test_action_state(TOI_TEST_BIO))
-    return 1;
+      test_action_state(TOI_TEST_BIO)) {
+    result = 1;
+    goto out;
+  }
 
-  if (temp_result == 1 || test_result_state(TOI_ABORTED))
+  if (result == 1 || test_result_state(TOI_ABORTED))
     goto abort_reloading_pagedir_two;
 
   toi_cond_pause(1, "About to write header.");
@@ -710,33 +691,21 @@ Failed:
   if (test_result_state(TOI_ABORTED))
     goto abort_reloading_pagedir_two;
 
-  temp_result = write_image_header();
+  result = write_image_header();
 
-  if (!temp_result && !test_result_state(TOI_ABORTED))
-    return 0;
+  if (!result && !test_result_state(TOI_ABORTED)) {
+    goto out;
+  }
 
 abort_reloading_pagedir_two:
-  temp_result = read_pageset2(1);
+  result = read_pageset2(1);
 
   /* If that failed, we're sunk. Panic! */
-  if (temp_result)
+  if (result)
     panic("Attempt to reload pagedir 2 while aborting "
         "a hibernate failed.");
 
-  return 1;
-}
-
-/**
- * do_save_image - save the image and handle the result
- *
- * Save the prepared image. If we fail or we're in the path returning
- * from the atomic restore, cleanup.
- **/
-static int do_save_image(void)
-{
-  int result;
-  map_ps2_pages(0);
-  result = __save_image();
+out:
   map_ps2_pages(1);
   return result;
 }
@@ -900,22 +869,16 @@ int do_toi_step(int step)
   switch (step) {
     case STEP_HIBERNATE_PREPARE_IMAGE:
       return do_prepare_image();
-    case STEP_HIBERNATE_SAVE_IMAGE:
-      return do_save_image();
+    case STEP_WRITE_PAGESET1:
+      return do_write_pageset1();
     case STEP_HIBERNATE_POWERDOWN:
       return do_post_image_write();
     case STEP_RESUME_CAN_RESUME:
       return do_check_can_resume();
     case STEP_RESUME_LOAD_PS1:
       return do_load_atomic_copy();
-    case STEP_RESUME_DO_RESTORE:
-      /*
-       * If we succeed, this doesn't return.
-       * Instead, we return from do_save_image() in the
-       * hibernated kernel.
-       */
-      return toi_atomic_restore();
     case STEP_RESUME_ALT_IMAGE:
+/**
       printk(KERN_INFO "Trying to resume alternate image.\n");
       in_suspend = 0;
       save_restore_alt_param(SAVE, NOQUIET);
@@ -929,6 +892,7 @@ int do_toi_step(int step)
 
       printk(KERN_INFO "Failed to load image.\n");
 out:
+*/
       prepare_restore_load_alt_image(0);
       save_restore_alt_param(RESTORE, NOQUIET);
       break;
@@ -941,68 +905,6 @@ out:
   }
 
   return 0;
-}
-
-/* -- Functions for kickstarting a hibernate or resume --- */
-
-/**
- * toi_try_resume - try to do the steps in resuming
- *
- * Check if we have an image and if so try to resume. Clear the status
- * flags too.
- **/
-void toi_try_resume(void)
-{
-  set_toi_state(TOI_TRYING_TO_RESUME);
-  resume_attempted = 1;
-
-  toi_start_other_threads();
-
-  if (do_toi_step(STEP_RESUME_CAN_RESUME) &&
-      !do_toi_step(STEP_RESUME_LOAD_PS1))
-    do_toi_step(STEP_RESUME_DO_RESTORE);
-
-  toi_stop_other_threads();
-  do_cleanup(0, 0);
-
-  clear_toi_state(TOI_IGNORE_LOGLEVEL);
-  clear_toi_state(TOI_TRYING_TO_RESUME);
-  clear_toi_state(TOI_NOW_RESUMING);
-}
-
-/**
- * toi_sys_power_disk_try_resume - wrapper calling toi_try_resume
- *
- * Wrapper for when __toi_try_resume is called from swsusp resume path,
- * rather than from echo > /sys/power/tuxonice/do_resume.
- **/
-static void toi_sys_power_disk_try_resume(void)
-{
-  resume_attempted = 1;
-
-  /*
-   * There's a comment in kernel/power/disk.c that indicates
-   * we should be able to use mutex_lock_nested below. That
-   * doesn't seem to cut it, though, so let's just turn lockdep
-   * off for now.
-   */
-  lockdep_off();
-
-  // if (toi_start_anything(SYSFS_RESUMING)) {
-  //   goto out;
-  // }
-
-  toi_try_resume();
-
-  /*
-   * For initramfs, we have to clear the boot time
-   * flag after trying to resume
-   */
-  clear_toi_state(TOI_BOOT_TIME);
-
-  // toi_finish_anything(SYSFS_RESUMING);
-// out:
-  lockdep_on();
 }
 
 /*
@@ -1149,7 +1051,6 @@ static struct toi_sysfs_data sysfs_params[] = {
 static struct toi_core_fns my_fns = {
   .get_nonconflicting_page = __toi_get_nonconflicting_page,
   .post_context_save = toi_post_context_save,
-  .try_resume = toi_sys_power_disk_try_resume,
 };
 
 /**

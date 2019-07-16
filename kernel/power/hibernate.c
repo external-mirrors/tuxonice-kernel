@@ -38,6 +38,7 @@
 #include "tuxonice_modules.h"
 #include "tuxonice_alloc.h"
 #include "tuxonice_io.h"
+#include "tuxonice_ui.h"
 #include "power.h"
 
 static int nocompress;
@@ -131,7 +132,7 @@ static int hibernation_test(int level) { return 0; }
  * platform_begin - Call platform to start hibernation.
  * @platform_mode: Whether or not to use the platform driver.
  */
-int platform_begin(int platform_mode)
+static int platform_begin(int platform_mode)
 {
 	return (platform_mode && hibernation_ops) ?
 		hibernation_ops->begin() : 0;
@@ -141,7 +142,7 @@ int platform_begin(int platform_mode)
  * platform_end - Call platform to finish transition to the working state.
  * @platform_mode: Whether or not to use the platform driver.
  */
-void platform_end(int platform_mode)
+static void platform_end(int platform_mode)
 {
 	if (platform_mode && hibernation_ops)
 		hibernation_ops->end();
@@ -155,7 +156,7 @@ void platform_end(int platform_mode)
  * if so configured, and return an error code if that fails.
  */
 
-int platform_pre_snapshot(int platform_mode)
+static int platform_pre_snapshot(int platform_mode)
 {
 	return (platform_mode && hibernation_ops) ?
 		hibernation_ops->pre_snapshot() : 0;
@@ -170,7 +171,7 @@ int platform_pre_snapshot(int platform_mode)
  *
  * This routine is called on one CPU with interrupts disabled.
  */
-void platform_leave(int platform_mode)
+static void platform_leave(int platform_mode)
 {
 	if (platform_mode && hibernation_ops)
 		hibernation_ops->leave();
@@ -185,7 +186,7 @@ void platform_leave(int platform_mode)
  *
  * This routine must be called after platform_prepare().
  */
-void platform_finish(int platform_mode)
+static void platform_finish(int platform_mode)
 {
 	if (platform_mode && hibernation_ops)
 		hibernation_ops->finish();
@@ -201,7 +202,7 @@ void platform_finish(int platform_mode)
  * If the restore fails after this function has been called,
  * platform_restore_cleanup() must be called.
  */
-int platform_pre_restore(int platform_mode)
+static int platform_pre_restore(int platform_mode)
 {
 	return (platform_mode && hibernation_ops) ?
 		hibernation_ops->pre_restore() : 0;
@@ -218,7 +219,7 @@ int platform_pre_restore(int platform_mode)
  * function must be called too, regardless of the result of
  * platform_pre_restore().
  */
-void platform_restore_cleanup(int platform_mode)
+static void platform_restore_cleanup(int platform_mode)
 {
 	if (platform_mode && hibernation_ops)
 		hibernation_ops->restore_cleanup();
@@ -228,7 +229,7 @@ void platform_restore_cleanup(int platform_mode)
  * platform_recover - Recover from a failure to suspend devices.
  * @platform_mode: Whether or not to use the platform driver.
  */
-void platform_recover(int platform_mode)
+static void platform_recover(int platform_mode)
 {
 	if (platform_mode && hibernation_ops && hibernation_ops->recover)
 		hibernation_ops->recover();
@@ -670,26 +671,57 @@ static void power_down(void)
 
 static int load_image_and_restore(void)
 {
-	int error;
+	int error = 0;
 	unsigned int flags;
 
 	pm_pr_dbg("Loading hibernation image.\n");
 
 	lock_device_hotplug();
+
+        if (test_action_state(TOI_REPLACE_SWSUSP)) {
+          if (do_toi_step(STEP_RESUME_LOAD_PS1)) {
+            toi_prepare_status(DONT_CLEAR_BAR,        "Atomic restore.");
+
+            memcpy(&toi_bkd.toi_nosave_commandline, saved_command_line,
+                strlen(saved_command_line));
+
+            toi_pre_atomic_restore_modules(&toi_bkd);
+
+            error = add_boot_kernel_data_pbe();
+
+            if (error)
+              goto Unlock;
+
+            toi_prepare_status(DONT_CLEAR_BAR, "Doing atomic copy/restore.");
+
+            goto StartResume;
+          }
+        }
+
 	error = create_basic_memory_bitmaps();
 	if (error)
 		goto Unlock;
 
 	error = swsusp_read(&flags);
 	swsusp_close(FMODE_READ);
+StartResume:
 	if (!error)
 		hibernation_restore(flags & SF_PLATFORM_MODE);
 
-	pr_err("Failed to load hibernation image, recovering.\n");
-	swsusp_free();
-	free_basic_memory_bitmaps();
+        if (!test_action_state(TOI_REPLACE_SWSUSP)) {
+          pr_err("Failed to load hibernation image, recovering.\n");
+          swsusp_free();
+          free_basic_memory_bitmaps();
+        }
  Unlock:
 	unlock_device_hotplug();
+
+        if (test_action_state(TOI_REPLACE_SWSUSP)) {
+          free_pbe_list(&restore_pblist, 0);
+#ifdef CONFIG_HIGHMEM
+          free_pbe_list(&restore_highmem_pblist, 1);
+#endif
+        }
 
 	return error;
 }
@@ -786,6 +818,9 @@ int hibernate(void)
 		pm_restore_gfp_mask();
 	} else {
 		pm_pr_dbg("Image restored successfully.\n");
+		if (test_action_state(TOI_REPLACE_SWSUSP)) {
+                        do_toi_step(STEP_WRITE_PAGESET1);
+                }
 	}
 
 Free_bitmaps:
@@ -844,7 +879,7 @@ Unlock:
  * attempts to recover gracefully and make the kernel return to the normal mode
  * of operation.
  */
-int software_resume(void)
+int _software_resume(void)
 {
 	int error, nr_calls = 0;
 
@@ -854,7 +889,6 @@ int software_resume(void)
 	 * We can't know (until an image header - if any - is loaded), whether
 	 * we did override swsusp. We therefore ensure that both are tried.
 	 */
-	try_tuxonice_resume();
 
 	/*
 	 * If the user said "noresume".. bail out early.
@@ -889,6 +923,13 @@ int software_resume(void)
 			resume_delay);
 		ssleep(resume_delay);
 	}
+
+        if (test_action_state(TOI_REPLACE_SWSUSP)) {
+          if (do_toi_step(STEP_RESUME_CAN_RESUME)) {
+            set_toi_state(TOI_TRYING_TO_RESUME);
+            goto StartRestore;
+          }
+        }
 
 	/* Check if the device is there */
 	swsusp_resume_device = name_to_dev_t(resume_file);
@@ -932,6 +973,7 @@ int software_resume(void)
 	if (error)
 		goto Unlock;
 
+StartRestore:
 	/* The snapshot device should not be opened while we're running */
 	if (!atomic_add_unless(&snapshot_device_available, -1, 0)) {
 		error = -EBUSY;
@@ -952,6 +994,14 @@ int software_resume(void)
 	if (error)
 		goto Close_Finish;
 	error = load_image_and_restore();
+        if (test_action_state(TOI_REPLACE_SWSUSP)) {
+          toi_stop_other_threads();
+          do_cleanup(0, 0);
+
+          clear_toi_state(TOI_IGNORE_LOGLEVEL);
+          clear_toi_state(TOI_TRYING_TO_RESUME);
+          clear_toi_state(TOI_NOW_RESUMING);
+        }
 	thaw_processes();
  Finish:
 	__pm_notifier_call_chain(PM_POST_RESTORE, nr_calls, NULL);
@@ -966,6 +1016,25 @@ int software_resume(void)
  Close_Finish:
 	swsusp_close(FMODE_READ);
 	goto Finish;
+}
+
+/**
+ * Invoke _software_resume for TOI and swsusp
+ */
+int software_resume(void) {
+  int result = 0;
+
+  // Do TOI first.
+  set_action_state(TOI_REPLACE_SWSUSP);
+  result = _software_resume();
+
+  if (result) {
+    return result;
+  }
+
+  // Now swsusp.
+  clear_action_state(TOI_REPLACE_SWSUSP);
+  return _software_resume();
 }
 
 late_initcall_sync(software_resume);
