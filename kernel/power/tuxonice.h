@@ -17,7 +17,6 @@
 #include <linux/fs.h>
 #include <asm/setup.h>
 #include "tuxonice_pageflags.h"
-#include "power.h"
 
 #define TOI_CORE_VERSION "4.0 beta 3"
 #define        TOI_HEADER_VERSION 3
@@ -201,7 +200,7 @@ extern int toi_atomic_restore(void);
 
 extern void toi_try_resume(void);
 
-extern int __toi_post_context_save(void);
+extern int toi_post_context_save(void);
 
 extern unsigned int nr_hibernates;
 extern char alt_resume_param[256];

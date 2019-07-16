@@ -29,6 +29,7 @@
 #include "tuxonice_builtin.h"
 #include "tuxonice_power_off.h"
 #include "tuxonice_alloc.h"
+#include "power.h"
 
 unsigned long toi_bootflags_mask;
 
@@ -210,11 +211,6 @@ int toi_next_cbw;
 unsigned long toi_get_nonconflicting_page(void)
 {
   return toi_core_fns->get_nonconflicting_page();
-}
-
-int toi_post_context_save(void)
-{
-  return toi_core_fns->post_context_save();
 }
 
 static int num_resume_calls;

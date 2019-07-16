@@ -19,6 +19,7 @@
 #include "tuxonice_io.h"
 #include "tuxonice_builtin.h"
 #include "tuxonice_bio_internal.h"
+#include "power.h"
 
 struct sig_data *toi_sig_data;
 

@@ -29,6 +29,7 @@
 #include "tuxonice_atomic_copy.h"
 #include "tuxonice_alloc.h"
 #include "tuxonice_modules.h"
+#include "power.h"
 
 unsigned long extra_pd1_pages_used;
 
@@ -189,14 +190,14 @@ void toi_copy_pageset1(void)
 }
 
 /**
- * __toi_post_context_save - steps after saving the cpu context
+ * toi_post_context_save - steps after saving the cpu context
  *
  * Steps taken after saving the CPU state to make the actual
  * atomic copy.
  *
  * Called from swsusp_save in snapshot.c via toi_post_context_save.
  **/
-int __toi_post_context_save(void)
+int toi_post_context_save(void)
 {
   unsigned long old_ps1_size = pagedir1.size;
 

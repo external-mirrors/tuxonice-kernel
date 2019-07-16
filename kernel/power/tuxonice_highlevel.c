@@ -91,6 +91,7 @@
 #include "tuxonice_atomic_copy.h"
 #include "tuxonice_alloc.h"
 #include "tuxonice_cluster.h"
+#include "power.h"
 
 /*! Pageset metadata. */
 struct pagedir pagedir2 = {2};
@@ -1147,7 +1148,7 @@ static struct toi_sysfs_data sysfs_params[] = {
 
 static struct toi_core_fns my_fns = {
   .get_nonconflicting_page = __toi_get_nonconflicting_page,
-  .post_context_save = __toi_post_context_save,
+  .post_context_save = toi_post_context_save,
   .try_resume = toi_sys_power_disk_try_resume,
 };
 

@@ -41,8 +41,8 @@
 #include <asm/io.h>
 
 #include "tuxonice_modules.h"
-#include "tuxonice_builtin.h"
 #include "tuxonice_alloc.h"
+#include "tuxonice.h"
 #include "power.h"
 
 #if defined(CONFIG_STRICT_KERNEL_RWX) && defined(CONFIG_ARCH_HAS_SET_MEMORY)

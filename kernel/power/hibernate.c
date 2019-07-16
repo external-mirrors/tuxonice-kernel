@@ -38,6 +38,7 @@
 #include "tuxonice_modules.h"
 #include "tuxonice_alloc.h"
 #include "tuxonice_io.h"
+#include "power.h"
 
 static int nocompress;
 static int noresume;

@@ -42,6 +42,7 @@
 #include "tuxonice_sysfs.h"
 #include "tuxonice_ui.h"
 #include "tuxonice_io.h"
+#include "power.h"
 
 #define target_is_normal_file() (S_ISREG(target_inode->i_mode))
 

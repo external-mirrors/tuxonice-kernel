@@ -22,6 +22,7 @@
 #include "tuxonice_sysfs.h"
 #include "tuxonice_modules.h"
 #include "tuxonice_io.h"
+#include "power.h"
 
 unsigned long toi_poweroff_method; /* 0 - Kernel power off */
 

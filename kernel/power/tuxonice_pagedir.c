@@ -27,6 +27,7 @@
 #include "tuxonice.h"
 #include "tuxonice_builtin.h"
 #include "tuxonice_alloc.h"
+#include "power.h"
 
 static int ptoi_pfn;
 static struct pbe *this_low_pbe;

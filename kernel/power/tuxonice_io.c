@@ -38,6 +38,7 @@
 #include "tuxonice_builtin.h"
 #include "tuxonice_checksum.h"
 #include "tuxonice_alloc.h"
+#include "power.h"
 char alt_resume_param[256];
 
 /* Version read from image header at resume */

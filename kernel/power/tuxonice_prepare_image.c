@@ -39,6 +39,7 @@
 #include "tuxonice_alloc.h"
 #include "tuxonice_atomic_copy.h"
 #include "tuxonice_builtin.h"
+#include "power.h"
 
 static unsigned long num_nosave, main_storage_allocated, storage_limit,
                      header_storage_needed;

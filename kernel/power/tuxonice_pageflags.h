@@ -10,7 +10,6 @@
 #define KERNEL_POWER_TUXONICE_PAGEFLAGS_H
 
 struct  memory_bitmap;
-void memory_bm_free(struct memory_bitmap *bm, int clear_nosave_free);
 void memory_bm_clear(struct memory_bitmap *bm);
 
 int mem_bm_set_bit_check(struct memory_bitmap *bm, int index, unsigned long pfn);
@@ -18,7 +17,6 @@ void memory_bm_set_bit(struct memory_bitmap *bm, int index, unsigned long pfn);
 unsigned long memory_bm_next_pfn(struct memory_bitmap *bm, int index);
 unsigned long memory_bm_next_pfn_index(struct memory_bitmap *bm, int index);
 void memory_bm_position_reset(struct memory_bitmap *bm);
-void memory_bm_free(struct memory_bitmap *bm, int clear_nosave_free);
 int toi_alloc_bitmap(struct memory_bitmap **bm);
 void toi_free_bitmap(struct memory_bitmap **bm);
 void memory_bm_clear(struct memory_bitmap *bm);
