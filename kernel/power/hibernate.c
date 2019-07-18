@@ -679,7 +679,7 @@ static int load_image_and_restore(void)
 	lock_device_hotplug();
 
         if (test_action_state(TOI_REPLACE_SWSUSP)) {
-          if (do_toi_step(STEP_RESUME_LOAD_PS1)) {
+          if (!do_toi_step(STEP_RESUME_LOAD_PS1)) {
             toi_prepare_status(DONT_CLEAR_BAR,        "Atomic restore.");
 
             memcpy(&toi_bkd.toi_nosave_commandline, saved_command_line,
@@ -881,7 +881,7 @@ Unlock:
  */
 int _software_resume(void)
 {
-	int error, nr_calls = 0;
+	int error = 0, nr_calls = 0;
 
 	resume_attempted = 1;
 
@@ -908,6 +908,14 @@ int _software_resume(void)
 	 */
 	mutex_lock_nested(&system_transition_mutex, SINGLE_DEPTH_NESTING);
 
+        if (test_action_state(TOI_REPLACE_SWSUSP)) {
+          if (do_toi_step(STEP_RESUME_CAN_RESUME)) {
+            set_toi_state(TOI_TRYING_TO_RESUME);
+            goto StartRestore;
+          }
+          goto Unlock;
+        }
+
 	if (swsusp_resume_device)
 		goto Check_image;
 
@@ -923,13 +931,6 @@ int _software_resume(void)
 			resume_delay);
 		ssleep(resume_delay);
 	}
-
-        if (test_action_state(TOI_REPLACE_SWSUSP)) {
-          if (do_toi_step(STEP_RESUME_CAN_RESUME)) {
-            set_toi_state(TOI_TRYING_TO_RESUME);
-            goto StartRestore;
-          }
-        }
 
 	/* Check if the device is there */
 	swsusp_resume_device = name_to_dev_t(resume_file);
@@ -1014,7 +1015,9 @@ StartRestore:
 	pm_pr_dbg("Hibernation image not present or could not be loaded.\n");
 	return error;
  Close_Finish:
-	swsusp_close(FMODE_READ);
+        if (!test_action_state(TOI_REPLACE_SWSUSP)) {
+	        swsusp_close(FMODE_READ);
+        }
 	goto Finish;
 }
 
@@ -1022,6 +1025,7 @@ StartRestore:
  * Invoke _software_resume for TOI and swsusp
  */
 int software_resume(void) {
+#ifdef CONFIG_TOI_CORE
   int result = 0;
 
   // Do TOI first.
@@ -1034,6 +1038,7 @@ int software_resume(void) {
 
   // Now swsusp.
   clear_action_state(TOI_REPLACE_SWSUSP);
+#endif
   return _software_resume();
 }
 

@@ -76,8 +76,13 @@ enum {
 
 extern unsigned long toi_bootflags_mask;
 
+#ifdef CONFIG_TOI_CORE
 #define clear_action_state(bit) (test_and_clear_bit(bit, &toi_bkd.toi_action))
 #define set_action_state(bit) (set_bit(bit, &toi_bkd.toi_action))
+#else
+#define clear_action_state(bit) do { } while(0)
+#define set_action_state(bit) do { } while(0)
+#endif
 
 /*                 == Result states ==                 */
 
