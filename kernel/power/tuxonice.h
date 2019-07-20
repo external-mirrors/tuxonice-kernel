@@ -201,6 +201,9 @@ extern struct toi_core_fns *toi_core_fns;
 extern int toi_start_anything(int toi_or_resume);
 extern void toi_finish_anything(int toi_or_resume);
 
+extern int toi_init_modules(void);
+extern int toi_do_prepare_image(void);
+
 extern int save_image_part1(void);
 
 extern void toi_try_resume(void);
@@ -213,7 +216,7 @@ extern char alt_resume_param[256];
 extern void copyback_post(void);
 extern int toi_hibernate(void);
 extern int toi_hibernate_pre_atomic_copy(void);
-extern void do_cleanup(int get_debug_info, int restarting);
+extern void toi_cleanup(int get_debug_info, int restarting);
 extern unsigned long extra_pd1_pages_used;
 
 extern void toi_early_boot_message(int can_erase_image, int default_answer,

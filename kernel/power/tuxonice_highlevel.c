@@ -317,13 +317,13 @@ static int get_toi_debug_info(const char *buffer, int count)
 }
 
 /**
- * do_cleanup - cleanup after attempting to hibernate or resume
+ * toi_cleanup - cleanup after attempting to hibernate or resume
  * @get_debug_info:        Whether to allocate and return debugging info.
  *
  * Cleanup after attempting to hibernate or resume, possibly getting
  * debugging info as we do so.
  **/
-void do_cleanup(int get_debug_info, int restarting)
+void toi_cleanup(int get_debug_info, int restarting)
 {
   int i = 0;
   char *buffer = NULL;
@@ -354,13 +354,7 @@ void do_cleanup(int get_debug_info, int restarting)
     boot_kernel_data_buffer = 0;
   }
 
-  if (test_toi_state(TOI_DEVICE_HOTPLUG_LOCKED)) {
-    clear_toi_state(TOI_DEVICE_HOTPLUG_LOCKED);
-  }
-
   clear_toi_state(TOI_BOOT_KERNEL);
-  if (current->flags & PF_SUSPEND_TASK)
-    thaw_processes();
 
   if (!restarting)
     toi_stop_other_threads();
@@ -393,8 +387,11 @@ void do_cleanup(int get_debug_info, int restarting)
     toi_free_page(20, (unsigned long) buffer);
   }
 
-  if (!restarting)
+  if (!restarting) {
     toi_cleanup_console();
+    toi_fs_info_free_preload();
+    toi_cleanup_modules(true);
+  }
 
   free_attention_list();
 
@@ -529,11 +526,8 @@ static void map_ps2_pages(int enable)
   }
 }
 
-int toi_hibernate_pre_atomic_copy(void) {
-  int result = 0, retries = 0;
-
-  toi_print_modules();
-  result = toi_initialise_modules_early(true);
+int toi_init_modules(void) {
+  int result = toi_initialise_modules_early(true);
 
   if (result) {
     return result;
@@ -543,7 +537,15 @@ int toi_hibernate_pre_atomic_copy(void) {
     toi_attempt_to_parse_resume_device(true);
   }
 
-  result = toi_initialise_modules_late(true);
+  return toi_initialise_modules_late(true);
+}
+
+int toi_hibernate_pre_atomic_copy(void) {
+  int result = 0, retries = 0;
+
+  toi_print_modules();
+
+  result = toi_init_modules();
 
   // Ensure we don't lock up when writing the header due to asking
   // external code to give us info about superblocks.
@@ -556,7 +558,7 @@ int toi_hibernate_pre_atomic_copy(void) {
   }
 
 prepare:
-  result = do_toi_step(STEP_HIBERNATE_PREPARE_IMAGE);
+  result = toi_do_prepare_image();
 
   if (result)
     goto cleanup_modules;
@@ -581,7 +583,7 @@ prepare:
 
   if (test_result_state(TOI_EXTRA_PAGES_ALLOW_TOO_SMALL)) {
     if (retries < 2) {
-      do_cleanup(0, 1);
+      toi_cleanup(0, 1);
       retries++;
       clear_result_state(TOI_ABORTED);
       extra_pd1_pages_allowance = extra_pd1_pages_used + 500;
@@ -716,7 +718,7 @@ out:
  * Seek to initialise and prepare an image to be saved. On failure,
  * cleanup.
  **/
-static int do_prepare_image(void)
+int toi_do_prepare_image(void)
 {
   int restarting = test_result_state(TOI_EXTRA_PAGES_ALLOW_TOO_SMALL);
 
@@ -867,8 +869,6 @@ static void prepare_restore_load_alt_image(int prepare)
 int do_toi_step(int step)
 {
   switch (step) {
-    case STEP_HIBERNATE_PREPARE_IMAGE:
-      return do_prepare_image();
     case STEP_WRITE_PAGESET1:
       return do_write_pageset1();
     case STEP_HIBERNATE_POWERDOWN:
@@ -897,10 +897,10 @@ out:
       save_restore_alt_param(RESTORE, NOQUIET);
       break;
     case STEP_CLEANUP:
-      do_cleanup(1, 0);
+      toi_cleanup(1, 0);
       break;
     case STEP_QUIET_CLEANUP:
-      do_cleanup(0, 0);
+      toi_cleanup(0, 0);
       break;
   }
 

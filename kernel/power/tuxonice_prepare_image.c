@@ -809,8 +809,6 @@ static void update_image(int ps2_recalc)
   if (ps2_recalc)
     goto recalc;
 
-  thaw_kernel_threads();
-
   /*
    * Allocate remaining storage space, if possible, up to the
    * maximum we know we'll need. It's okay to allocate the
@@ -844,39 +842,12 @@ static void update_image(int ps2_recalc)
 
   } while (header_storage_needed > old_header_req);
 
-  if (freeze_kernel_threads())
-    set_abort_result(TOI_FREEZING_FAILED);
-
 recalc:
   toi_recalculate_image_contents(0);
 }
 
-/* attempt_to_freeze
- *
- * Try to freeze processes.
- */
-
-static int attempt_to_freeze(void)
-{
-  int result;
-
-  /* Stop processes before checking again */
-  toi_prepare_status(CLEAR_BAR, "Freezing processes & syncing "
-      "filesystems.");
-  result = freeze_processes();
-
-  if (result)
-    set_abort_result(TOI_FREEZING_FAILED);
-
-  result = freeze_kernel_threads();
-
-  if (result)
-    set_abort_result(TOI_FREEZING_FAILED);
-
-  return result;
-}
-
-/* eat_memory
+/**
+ *  eat_memory
  *
  * Try to free some memory, either to meet hard or soft constraints on the image
  * characteristics.
@@ -935,8 +906,6 @@ static void eat_memory(void)
         "Seeking to free %ldMB of memory.",
         MB(amount_wanted));
 
-    thaw_kernel_threads();
-
     /*
      * Ask for too many because shrink_memory_mask doesn't
      * currently return enough most of the time.
@@ -960,8 +929,6 @@ static void eat_memory(void)
 
     toi_cond_pause(0, NULL);
 
-    if (freeze_kernel_threads())
-      set_abort_result(TOI_FREEZING_FAILED);
   }
 
   if (did_eat_memory)
@@ -994,12 +961,6 @@ int toi_prepare_image(void)
   fs_info_space_needed(1);
 
   no_ps2_needed = 0;
-
-  if (attempt_to_freeze())
-    return 1;
-
-  lock_device_hotplug();
-  set_toi_state(TOI_DEVICE_HOTPLUG_LOCKED);
 
   storage_limit = toiActiveAllocator->storage_available();
 

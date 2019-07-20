@@ -696,6 +696,7 @@ static int load_image_and_restore(void)
 
             goto StartResume;
           }
+          goto Unlock;
         }
 
 	error = create_basic_memory_bitmaps();
@@ -818,16 +819,10 @@ int hibernate(void)
 		pm_restore_gfp_mask();
 	} else {
 		pm_pr_dbg("Image restored successfully.\n");
-		if (test_action_state(TOI_REPLACE_SWSUSP)) {
-                        do_toi_step(STEP_WRITE_PAGESET1);
-                }
 	}
 
 Free_bitmaps:
-	if (test_action_state(TOI_REPLACE_SWSUSP)) {
-		do_cleanup(1, 0);
-	}
-	else {
+	if (!test_action_state(TOI_REPLACE_SWSUSP)) {
 		free_basic_memory_bitmaps();
 	}
 Thaw:
@@ -839,8 +834,8 @@ Thaw:
 	}
 
 	if (test_action_state(TOI_REPLACE_SWSUSP)) {
+		toi_cleanup(1, 0);
 		toi_alloc_print_debug_stats();
-		toi_fs_info_free_preload();
 	}
 
 	set_cpus_allowed_ptr(current, cpu_all_mask);
@@ -909,7 +904,10 @@ int _software_resume(void)
 	mutex_lock_nested(&system_transition_mutex, SINGLE_DEPTH_NESTING);
 
         if (test_action_state(TOI_REPLACE_SWSUSP)) {
-          if (do_toi_step(STEP_RESUME_CAN_RESUME)) {
+          if (toi_init_modules()) {
+            goto Unlock2;
+          }
+          if (do_toi_step(STEP_RESUME_CAN_RESUME) == 1) {
             set_toi_state(TOI_TRYING_TO_RESUME);
             goto StartRestore;
           }
@@ -978,7 +976,9 @@ StartRestore:
 	/* The snapshot device should not be opened while we're running */
 	if (!atomic_add_unless(&snapshot_device_available, -1, 0)) {
 		error = -EBUSY;
-		swsusp_close(FMODE_READ);
+                if (!test_action_state(TOI_REPLACE_SWSUSP)) {
+                        swsusp_close(FMODE_READ);
+                }
 		goto Unlock;
 	}
 
@@ -997,13 +997,13 @@ StartRestore:
 	error = load_image_and_restore();
         if (test_action_state(TOI_REPLACE_SWSUSP)) {
           toi_stop_other_threads();
-          do_cleanup(0, 0);
+          toi_cleanup(0, 0);
 
           clear_toi_state(TOI_IGNORE_LOGLEVEL);
           clear_toi_state(TOI_TRYING_TO_RESUME);
           clear_toi_state(TOI_NOW_RESUMING);
         }
-	thaw_processes();
+        thaw_processes();
  Finish:
 	__pm_notifier_call_chain(PM_POST_RESTORE, nr_calls, NULL);
 	pm_restore_console();
@@ -1011,6 +1011,10 @@ StartRestore:
 	atomic_inc(&snapshot_device_available);
 	/* For success case, the suspend path will release the lock */
  Unlock:
+        if (test_action_state(TOI_REPLACE_SWSUSP)) {
+          toi_cleanup_modules(true);
+        }
+Unlock2:
 	mutex_unlock(&system_transition_mutex);
 	pm_pr_dbg("Hibernation image not present or could not be loaded.\n");
 	return error;
