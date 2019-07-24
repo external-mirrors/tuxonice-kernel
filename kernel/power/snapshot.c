@@ -2004,10 +2004,12 @@ static int swsusp_alloc(struct memory_bitmap *copy_bm,
 
 asmlinkage __visible int swsusp_save(void)
 {
-	unsigned int nr_pages, nr_highmem;
+        return active_steps->post_context_save();
+}
 
-        if (toi_running)
-            return toi_post_context_save();
+int swsusp_post_context_save(void)
+{
+	unsigned int nr_pages, nr_highmem;
 
 	pr_info("Creating hibernation image:\n");
 

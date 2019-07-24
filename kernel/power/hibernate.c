@@ -70,27 +70,32 @@ static int swsusp_hibernate_post_atomic_copy(bool *test);
 static void swsusp_hibernate_post_atomic_restore(void);
 static void swsusp_hibernate_post_atomic_cleanup(void);
 static int swsusp_hibernate_snapshot_test(void);
+static void swsusp_hibernate_cleanup(void);
 static int swsusp_resume_can_resume(void);
 static int swsusp_load_image_prepare(void);
 static int swsusp_resume_pre_atomic_restore(void *saved_state);
 static void swsusp_failed_restore_cleanup(void);
+extern int swsusp_post_context_save(void);
 
 static int load_image_and_restore(void);
 
 struct hibernation_steps swsusp_hibernation_steps = {
         .hibernate_prepare = swsusp_hibernate_prepare,
         .hibernate_pre_atomic_copy = swsusp_hibernate_pre_atomic_copy,
+        .hibernate_preallocate_memory = hibernate_preallocate_memory,
         .hibernate_post_atomic_copy = swsusp_hibernate_post_atomic_copy,
         .hibernate_post_atomic_restore = swsusp_hibernate_post_atomic_restore,
         .hibernate_post_atomic_cleanup = swsusp_hibernate_post_atomic_cleanup,
         .hibernate_snapshot_test = swsusp_hibernate_snapshot_test,
+        .hibernate_cleanup = swsusp_hibernate_cleanup,
         .resume_can_resume = swsusp_resume_can_resume,
         .load_image_prepare = swsusp_load_image_prepare,
         .resume_pre_atomic_restore = swsusp_resume_pre_atomic_restore,
         .resume_failed_atomic_restore_cleanup = swsusp_failed_restore_cleanup,
+        .post_context_save = swsusp_post_context_save,
 };
 
-static struct hibernation_steps *active_steps = &swsusp_hibernation_steps;
+struct hibernation_steps *active_steps = &swsusp_hibernation_steps;
 
 void override_hibernation_steps(struct hibernation_steps *steps) {
         active_steps = steps;
@@ -748,6 +753,9 @@ static int swsusp_hibernate_snapshot_test(void) {
         return error;
 }
 
+static void swsusp_hibernate_cleanup() {
+}
+
 static int swsusp_resume_can_resume(void) {
         int error = 0;
 
@@ -926,6 +934,8 @@ int hibernate(void)
 	atomic_inc(&snapshot_device_available);
  Unlock:
 	unlock_system_sleep();
+
+        active_steps->hibernate_cleanup();
 	pr_info("hibernation exit\n");
 
 	return error;

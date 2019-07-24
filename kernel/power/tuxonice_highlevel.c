@@ -143,6 +143,176 @@ static char *result_strings[] = {
   "Device Power Management Preparation failed",
 };
 
+static int toi_hibernate_prepare(void);
+static int toi_hibernate_pre_atomic_copy(void);
+static int toi_hibernate_post_atomic_copy(bool *test);
+static void toi_hibernate_post_atomic_restore(void);
+static void toi_hibernate_post_atomic_cleanup(void);
+static int toi_hibernate_snapshot_test(void);
+static void toi_hibernate_cleanup(void);
+static int toi_resume_can_resume(void);
+static int toi_load_image_prepare(void);
+static int toi_resume_pre_atomic_restore(void *saved_state);
+static void toi_failed_restore_cleanup(void);
+
+struct hibernation_steps toi_hibernation_steps = {
+        .hibernate_prepare = toi_hibernate_prepare,
+        .hibernate_pre_atomic_copy = toi_hibernate_pre_atomic_copy,
+        .hibernate_post_atomic_copy = toi_hibernate_post_atomic_copy,
+        .hibernate_post_atomic_restore = toi_hibernate_post_atomic_restore,
+        .hibernate_post_atomic_cleanup = toi_hibernate_post_atomic_cleanup,
+        .hibernate_snapshot_test = toi_hibernate_snapshot_test,
+        .hibernate_cleanup = toi_hibernate_cleanup,
+        .resume_can_resume = toi_resume_can_resume,
+        .load_image_prepare = toi_load_image_prepare,
+        .resume_pre_atomic_restore = toi_resume_pre_atomic_restore,
+        .resume_failed_atomic_restore_cleanup = toi_failed_restore_cleanup,
+        .post_context_save = toi_post_context_save,
+};
+
+static void map_ps2_pages(int enable);
+static void do_cleanup(int get_debug_info, int restarting);
+
+static int toi_hibernate_prepare(void) {
+  oldfs = get_fs();
+  set_fs(KERNEL_DS);
+
+  toi_trace_index = 0;
+
+  pm_autosleep_lock();
+
+  return 0;
+}
+
+/**
+ * Pre atomic copy.
+ *
+ * Entry conditions: Processes are frozen, device hotplug is locked.
+ * Exit conditions: Return non zero to abort. Atomic copy is next.
+ */
+static int toi_hibernate_pre_atomic_copy(void) {
+  int result, retries = 0;
+
+  set_toi_state(TOI_NOTIFIERS_PREPARE);
+  toi_print_modules();
+
+  if (toi_get_modules()) {
+    printk(KERN_INFO "TuxOnIce: Get modules failed!\n");
+    goto get_modules_error;
+  }
+
+  block_dump_save = block_dump;
+  block_dump = 0;
+  set_cpus_allowed_ptr(current,
+      cpumask_of(cpumask_first(cpu_online_mask)));
+
+  if (toi_initialise_modules_early(true))
+    goto early_init_err;
+
+  if (!toiActiveAllocator) {
+    toi_attempt_to_parse_resume_device(true);
+  }
+
+  if (!toi_initialise_modules_late(true)) {
+    // Ensure we don't lock up when writing the header due to asking
+    // external code to give us info about superblocks.
+    toi_fs_info_preload();
+
+prepare:
+    result = do_toi_step(STEP_HIBERNATE_PREPARE_IMAGE);
+
+    if (result)
+      goto out;
+
+    if (test_action_state(TOI_FREEZER_TEST))
+      goto out_restore_gfp_mask;
+
+    map_ps2_pages(0);
+
+    toi_prepare_status(DONT_CLEAR_BAR, "Starting to save the image..");
+
+    toi_message(TOI_ANY_SECTION, TOI_LOW, 1,
+        " - Final values: %d and %d.",
+        pagedir1.size, pagedir2.size);
+
+    toi_cond_pause(1, "About to write pagedir2.");
+
+    result = write_pageset(&pagedir2);
+
+    map_ps2_pages(1);
+
+    if (result != -1 && !test_result_state(TOI_ABORTED)) {
+      return 0;
+    }
+
+    if (test_result_state(TOI_EXTRA_PAGES_ALLOW_TOO_SMALL)) {
+      if (retries < 2) {
+        do_cleanup(0, 1);
+        retries++;
+        clear_result_state(TOI_ABORTED);
+        extra_pd1_pages_allowance = extra_pd1_pages_used + 500;
+        printk(KERN_INFO "Automatically adjusting the extra"
+            " pages allowance to %ld and restarting.\n",
+            extra_pd1_pages_allowance);
+        pm_restore_gfp_mask();
+        goto prepare;
+      }
+
+      printk(KERN_INFO "Adjusted extra pages allowance twice and "
+          "still couldn't hibernate successfully. Giving up.");
+    }
+
+out_restore_gfp_mask:
+    pm_restore_gfp_mask();
+out:
+    do_cleanup(1, 0);
+  }
+
+  toi_cleanup_modules(true);
+
+early_init_err:
+  set_cpus_allowed_ptr(current, cpu_all_mask);
+  block_dump_save = block_dump;
+get_modules_error:
+  toi_put_modules();
+  return -EBUSY;
+}
+
+static int toi_hibernate_post_atomic_copy(bool *test) {
+  return 0;
+}
+
+static void toi_hibernate_post_atomic_restore(void) {
+}
+
+static void toi_hibernate_post_atomic_cleanup(void) {
+}
+
+static int toi_hibernate_snapshot_test(void) {
+  return 0;
+}
+
+static void toi_hibernate_cleanup(void) {
+  pm_autosleep_unlock();
+  set_fs(oldfs);
+}
+
+static int toi_resume_can_resume(void) {
+  return 0;
+}
+
+static int toi_load_image_prepare(void) {
+  return 0;
+}
+
+static int toi_resume_pre_atomic_restore(void *saved_state) {
+  return 0;
+}
+
+static void toi_failed_restore_cleanup(void) {
+}
+
+
 /**
  * toi_finish_anything - cleanup after doing anything
  * @hibernate_or_resume:        Whether finishing a cycle or attempt at
@@ -274,17 +444,9 @@ notifier_chain_error:
     atomic_inc(&snapshot_device_available);
   }
 snapshotdevice_unavailable:
-  if (hibernate_or_resume) {
-    if (hibernate_or_resume == SYSFS_HIBERNATE) {
-      unlock_system_sleep();
-    }
-    else {
-      mutex_unlock(&system_transition_mutex);
-    }
-    pm_autosleep_unlock();
-  }
+  unlock_system_sleep();
+  pm_autosleep_unlock();
   set_fs(oldfs);
-  mutex_unlock(&tuxonice_in_use);
   return -EBUSY;
 }
 
