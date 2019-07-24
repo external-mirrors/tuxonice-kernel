@@ -103,7 +103,15 @@ struct hibernation_steps swsusp_hibernation_steps = {
         .resume_failed_atomic_restore_cleanup = swsusp_failed_restore_cleanup,
 };
 
-struct hibernation_steps *active_steps = NULL;
+static struct hibernation_steps *active_steps = &swsusp_hibernation_steps;
+
+static void override_hibernation_steps(struct hibernation_steps *steps) {
+        active_steps = steps;
+}
+
+static void restore_hibernation_steps(void) {
+        active_steps = &swsusp_hibernation_steps;
+}
 
 bool freezer_test_done;
 
