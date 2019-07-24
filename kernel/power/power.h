@@ -344,6 +344,22 @@ extern int pm_wake_unlock(const char *buf);
 
 #endif /* !CONFIG_PM_WAKELOCKS */
 
+struct hibernation_steps {
+        int (*hibernate_prepare) (void);
+        int (*hibernate_pre_atomic_copy) (void);
+        int (*hibernate_post_atomic_copy) (bool *test);
+        void (*hibernate_post_atomic_restore) (void);
+        void (*hibernate_post_atomic_cleanup) (void);
+        int (*hibernate_snapshot_test) (void);
+        int (*resume_can_resume) (void);
+        int (*load_image_prepare) (void);
+        int (*resume_pre_atomic_restore) (void *saved_state);
+        void (*resume_failed_atomic_restore_cleanup) (void);
+};
+
+void override_hibernation_steps(struct hibernation_steps *steps);
+void restore_hibernation_steps(void);
+
 #ifdef CONFIG_TOI
 unsigned long toi_get_nonconflicting_page(void);
 #define BM_END_OF_MAP	(~0UL)

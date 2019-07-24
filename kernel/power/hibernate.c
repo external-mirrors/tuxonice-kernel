@@ -64,19 +64,6 @@ enum {
 
 static int hibernation_mode = HIBERNATION_SHUTDOWN;
 
-struct hibernation_steps {
-        int (*hibernate_prepare) (void);
-        int (*hibernate_pre_atomic_copy) (void);
-        int (*hibernate_post_atomic_copy) (bool *test);
-        void (*hibernate_post_atomic_restore) (void);
-        void (*hibernate_post_atomic_cleanup) (void);
-        int (*hibernate_snapshot_test) (void);
-        int (*resume_can_resume) (void);
-        int (*load_image_prepare) (void);
-        int (*resume_pre_atomic_restore) (void *saved_state);
-        void (*resume_failed_atomic_restore_cleanup) (void);
-};
-
 static int swsusp_hibernate_prepare(void);
 static int swsusp_hibernate_pre_atomic_copy(void);
 static int swsusp_hibernate_post_atomic_copy(bool *test);
@@ -105,11 +92,11 @@ struct hibernation_steps swsusp_hibernation_steps = {
 
 static struct hibernation_steps *active_steps = &swsusp_hibernation_steps;
 
-static void override_hibernation_steps(struct hibernation_steps *steps) {
+void override_hibernation_steps(struct hibernation_steps *steps) {
         active_steps = steps;
 }
 
-static void restore_hibernation_steps(void) {
+void restore_hibernation_steps(void) {
         active_steps = &swsusp_hibernation_steps;
 }
 
