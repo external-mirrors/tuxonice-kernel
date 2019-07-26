@@ -157,6 +157,7 @@ static int toi_hibernate_pre_create_image(void);
 static void toi_hibernate_post_create_image(int error);
 static int toi_resume_pre_atomic_restore(void *saved_state);
 static void toi_failed_restore_cleanup(void);
+extern int toi_post_context_save(void);
 
 struct hibernation_steps toi_hibernation_steps = {
         .hibernate_prepare = toi_hibernate_prepare,
