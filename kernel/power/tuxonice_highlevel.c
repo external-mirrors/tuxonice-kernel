@@ -350,6 +350,14 @@ get_modules_error:
 }
 
 static void toi_resume_cleanup(void) {
+  toi_fs_info_free_preload();
+  toi_cleanup_modules(true);
+  block_dump = block_dump_save;
+  set_cpus_allowed_ptr(current, cpu_all_mask);
+  toi_put_modules();
+  toi_alloc_print_debug_stats();
+  pm_autosleep_unlock();
+  set_fs(oldfs);
 }
 
 static int toi_load_image_prepare(void) {
