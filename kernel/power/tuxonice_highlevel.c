@@ -305,7 +305,48 @@ static void toi_hibernate_cleanup(void) {
 }
 
 static int toi_resume_can_resume(void) {
-  return 0;
+  oldfs = get_fs();
+  set_fs(KERNEL_DS);
+
+  toi_trace_index = 0;
+
+  pm_autosleep_lock();
+
+  toi_print_modules();
+
+  if (toi_get_modules()) {
+    printk(KERN_INFO "TuxOnIce: Get modules failed!\n");
+    goto get_modules_error;
+  }
+
+  block_dump_save = block_dump;
+  block_dump = 0;
+  set_cpus_allowed_ptr(current,
+      cpumask_of(cpumask_first(cpu_online_mask)));
+
+  if (toi_initialise_modules_early(true))
+    goto early_init_err;
+
+  if (!toiActiveAllocator) {
+    toi_attempt_to_parse_resume_device(true);
+  }
+
+  if (!toi_initialise_modules_late(true)) {
+    // Ensure we don't lock up when writing the header due to asking
+    // external code to give us info about superblocks.
+    toi_fs_info_preload();
+    return 0;
+  }
+
+  toi_cleanup_modules(true);
+early_init_err:
+  set_cpus_allowed_ptr(current, cpu_all_mask);
+  block_dump_save = block_dump;
+get_modules_error:
+  toi_put_modules();
+  pm_autosleep_unlock();
+  set_fs(oldfs);
+  return -EBUSY;
 }
 
 static void toi_resume_cleanup(void) {
