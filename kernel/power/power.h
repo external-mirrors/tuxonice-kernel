@@ -358,6 +358,7 @@ struct hibernation_steps {
         void (*resume_failed_atomic_restore_cleanup) (void);
         int (*post_context_save) (void);
         int (*hibernate_pre_create_image) (void);
+        void (*hibernate_post_create_image) (int error);
 };
 
 extern struct hibernation_steps *active_steps;
