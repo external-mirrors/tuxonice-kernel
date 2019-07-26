@@ -152,6 +152,7 @@ static int toi_hibernate_snapshot_test(void);
 static void toi_hibernate_cleanup(void);
 static int toi_resume_can_resume(void);
 static int toi_load_image_prepare(void);
+static int toi_hibernate_pre_create_image(void);
 static int toi_resume_pre_atomic_restore(void *saved_state);
 static void toi_failed_restore_cleanup(void);
 
@@ -161,6 +162,7 @@ struct hibernation_steps toi_hibernation_steps = {
         .hibernate_post_atomic_copy = toi_hibernate_post_atomic_copy,
         .hibernate_post_atomic_restore = toi_hibernate_post_atomic_restore,
         .hibernate_post_atomic_cleanup = toi_hibernate_post_atomic_cleanup,
+        .hibernate_pre_create_image = toi_hibernate_pre_create_image,
         .hibernate_snapshot_test = toi_hibernate_snapshot_test,
         .hibernate_cleanup = toi_hibernate_cleanup,
         .resume_can_resume = toi_resume_can_resume,
@@ -306,6 +308,10 @@ static int toi_load_image_prepare(void) {
 }
 
 static int toi_resume_pre_atomic_restore(void *saved_state) {
+  return 0;
+}
+
+static int toi_hibernate_pre_create_image(void) {
   return 0;
 }
 

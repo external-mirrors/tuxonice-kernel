@@ -73,6 +73,7 @@ static int swsusp_hibernate_snapshot_test(void);
 static void swsusp_hibernate_cleanup(void);
 static int swsusp_resume_can_resume(void);
 static int swsusp_load_image_prepare(void);
+static int swsusp_hibernate_pre_create_image(void);
 static int swsusp_resume_pre_atomic_restore(void *saved_state);
 static void swsusp_failed_restore_cleanup(void);
 extern int swsusp_post_context_save(void);
@@ -82,10 +83,10 @@ static int load_image_and_restore(void);
 struct hibernation_steps swsusp_hibernation_steps = {
         .hibernate_prepare = swsusp_hibernate_prepare,
         .hibernate_pre_atomic_copy = swsusp_hibernate_pre_atomic_copy,
-        .hibernate_preallocate_memory = hibernate_preallocate_memory,
         .hibernate_post_atomic_copy = swsusp_hibernate_post_atomic_copy,
         .hibernate_post_atomic_restore = swsusp_hibernate_post_atomic_restore,
         .hibernate_post_atomic_cleanup = swsusp_hibernate_post_atomic_cleanup,
+        .hibernate_pre_create_image = swsusp_hibernate_pre_create_image,
         .hibernate_snapshot_test = swsusp_hibernate_snapshot_test,
         .hibernate_cleanup = swsusp_hibernate_cleanup,
         .resume_can_resume = swsusp_resume_can_resume,
@@ -401,7 +402,7 @@ int hibernation_snapshot(int platform_mode)
 		goto Close;
 
 	/* Preallocate image memory before shutting down devices. */
-	error = hibernate_preallocate_memory();
+	error = active_steps->hibernate_pre_create_image();
 	if (error)
 		goto Close;
 
@@ -740,6 +741,10 @@ static void swsusp_hibernate_post_atomic_restore() { }
 
 static void swsusp_hibernate_post_atomic_cleanup(void) {
 	free_basic_memory_bitmaps();
+}
+
+static int swsusp_hibernate_pre_create_image(void) {
+  return hibernate_preallocate_memory();
 }
 
 static int swsusp_hibernate_snapshot_test(void) {
