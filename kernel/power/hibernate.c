@@ -1005,8 +1005,7 @@ int software_resume(void)
 	/* The snapshot device should not be opened while we're running */
 	if (!atomic_add_unless(&snapshot_device_available, -1, 0)) {
 		error = -EBUSY;
-		active_steps->resume_cleanup();
-		goto Unlock;
+		goto Cleanup;
 	}
 
 	pr_info("resume from hibernation\n");
@@ -1014,28 +1013,27 @@ int software_resume(void)
 	error = __pm_notifier_call_chain(PM_RESTORE_PREPARE, -1, &nr_calls);
 	if (error) {
 		nr_calls--;
-		goto Close_Finish;
+		goto NotifierChainCleanup;
 	}
 
 	pm_pr_dbg("Preparing processes for restore.\n");
 	error = freeze_processes();
 	if (error)
-		goto Close_Finish;
+		goto NotifierChainCleanup;
 	error = load_image_and_restore();
 	thaw_processes();
- Finish:
+NotifierChainCleanup:
 	__pm_notifier_call_chain(PM_POST_RESTORE, nr_calls, NULL);
 	pm_restore_console();
 	pr_info("resume from hibernation failed (%d)\n", error);
 	atomic_inc(&snapshot_device_available);
 	/* For success case, the suspend path will release the lock */
- Unlock:
+Cleanup:
+	active_steps->resume_cleanup();
+Unlock:
 	mutex_unlock(&system_transition_mutex);
 	pm_pr_dbg("Hibernation image not present or could not be loaded.\n");
 	return error;
- Close_Finish:
-	active_steps->resume_cleanup();
-	goto Finish;
 }
 
 late_initcall_sync(software_resume);
