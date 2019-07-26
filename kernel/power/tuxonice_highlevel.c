@@ -361,7 +361,15 @@ static void toi_resume_cleanup(void) {
 }
 
 static int toi_load_image_prepare(void) {
-  return 0;
+  toi_start_other_threads();
+
+  if (do_toi_step(STEP_RESUME_CAN_RESUME) &&
+      !do_toi_step(STEP_RESUME_LOAD_PS1)) {
+    return 0;
+  }
+
+  do_cleanup(0, 0);
+  return 1;
 }
 
 static int toi_resume_pre_atomic_restore(void *saved_state) {
