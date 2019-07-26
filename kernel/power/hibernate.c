@@ -981,12 +981,6 @@ int software_resume(void)
 	resume_attempted = 1;
 
 	/*
-	 * We can't know (until an image header - if any - is loaded), whether
-	 * we did override swsusp. We therefore ensure that both are tried.
-	 */
-	try_tuxonice_resume();
-
-	/*
 	 * If the user said "noresume".. bail out early.
 	 */
 	if (noresume || !hibernation_available())
