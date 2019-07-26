@@ -72,6 +72,7 @@ static void swsusp_hibernate_post_atomic_cleanup(void);
 static int swsusp_hibernate_snapshot_test(void);
 static void swsusp_hibernate_cleanup(void);
 static int swsusp_resume_can_resume(void);
+static void swsusp_resume_cleanup(void);
 static int swsusp_load_image_prepare(void);
 static int swsusp_hibernate_pre_create_image(void);
 static void swsusp_hibernate_post_create_image(int error);
@@ -92,6 +93,7 @@ struct hibernation_steps swsusp_hibernation_steps = {
         .hibernate_snapshot_test = swsusp_hibernate_snapshot_test,
         .hibernate_cleanup = swsusp_hibernate_cleanup,
         .resume_can_resume = swsusp_resume_can_resume,
+        .resume_cleanup = swsusp_resume_cleanup,
         .load_image_prepare = swsusp_load_image_prepare,
         .resume_pre_atomic_restore = swsusp_resume_pre_atomic_restore,
         .resume_failed_atomic_restore_cleanup = swsusp_failed_restore_cleanup,
@@ -828,6 +830,10 @@ Check_image:
         return error;
 }
 
+static void swsusp_resume_cleanup(void) {
+	swsusp_close(FMODE_READ);
+}
+
 static int swsusp_load_image_prepare(void) {
         return create_basic_memory_bitmaps();
 }
@@ -1005,7 +1011,7 @@ int software_resume(void)
 	/* The snapshot device should not be opened while we're running */
 	if (!atomic_add_unless(&snapshot_device_available, -1, 0)) {
 		error = -EBUSY;
-		swsusp_close(FMODE_READ);
+		active_steps->resume_cleanup();
 		goto Unlock;
 	}
 
@@ -1034,7 +1040,7 @@ int software_resume(void)
 	pm_pr_dbg("Hibernation image not present or could not be loaded.\n");
 	return error;
  Close_Finish:
-	swsusp_close(FMODE_READ);
+	active_steps->resume_cleanup();
 	goto Finish;
 }
 

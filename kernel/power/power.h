@@ -353,6 +353,7 @@ struct hibernation_steps {
         int (*hibernate_snapshot_test) (void);
         void (*hibernate_cleanup) (void);
         int (*resume_can_resume) (void);
+        void (*resume_cleanup) (void);
         int (*load_image_prepare) (void);
         int (*resume_pre_atomic_restore) (void *saved_state);
         void (*resume_failed_atomic_restore_cleanup) (void);
