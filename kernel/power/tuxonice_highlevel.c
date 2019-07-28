@@ -144,8 +144,8 @@ static char *result_strings[] = {
 };
 
 static int toi_hibernate_prepare(void);
-static int toi_hibernate_pre_atomic_copy(void);
-static int toi_hibernate_post_atomic_copy(bool *test);
+static int toi_hibernate_pre_snapshot(void);
+static int toi_hibernate_post_snapshot(bool *test);
 static void toi_hibernate_post_atomic_restore(void);
 static void toi_hibernate_post_atomic_cleanup(void);
 static int toi_hibernate_snapshot_test(void);
@@ -161,8 +161,8 @@ extern int toi_post_context_save(void);
 
 struct hibernation_steps toi_hibernation_steps = {
         .hibernate_prepare = toi_hibernate_prepare,
-        .hibernate_pre_atomic_copy = toi_hibernate_pre_atomic_copy,
-        .hibernate_post_atomic_copy = toi_hibernate_post_atomic_copy,
+        .hibernate_pre_snapshot = toi_hibernate_pre_snapshot,
+        .hibernate_post_snapshot = toi_hibernate_post_snapshot,
         .hibernate_post_atomic_restore = toi_hibernate_post_atomic_restore,
         .hibernate_post_atomic_cleanup = toi_hibernate_post_atomic_cleanup,
         .hibernate_pre_create_image = toi_hibernate_pre_create_image,
@@ -197,7 +197,7 @@ static int toi_hibernate_prepare(void) {
  * Entry conditions: Processes are frozen, device hotplug is locked.
  * Exit conditions: Return non zero to abort. Atomic copy is next.
  */
-static int toi_hibernate_pre_atomic_copy(void) {
+static int toi_hibernate_pre_snapshot(void) {
   int result, retries = 0;
 
   set_toi_state(TOI_NOTIFIERS_PREPARE);

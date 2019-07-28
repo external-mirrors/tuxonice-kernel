@@ -65,8 +65,8 @@ enum {
 static int hibernation_mode = HIBERNATION_SHUTDOWN;
 
 static int swsusp_hibernate_prepare(void);
-static int swsusp_hibernate_pre_atomic_copy(void);
-static int swsusp_hibernate_post_atomic_copy(bool *test);
+static int swsusp_hibernate_pre_snapshot(void);
+static int swsusp_hibernate_post_snapshot(bool *test);
 static void swsusp_hibernate_post_atomic_restore(void);
 static void swsusp_hibernate_post_atomic_cleanup(void);
 static int swsusp_hibernate_snapshot_test(void);
@@ -84,8 +84,8 @@ static int load_image_and_restore(void);
 
 struct hibernation_steps swsusp_hibernation_steps = {
         .hibernate_prepare = swsusp_hibernate_prepare,
-        .hibernate_pre_atomic_copy = swsusp_hibernate_pre_atomic_copy,
-        .hibernate_post_atomic_copy = swsusp_hibernate_post_atomic_copy,
+        .hibernate_pre_snapshot = swsusp_hibernate_pre_snapshot,
+        .hibernate_post_snapshot = swsusp_hibernate_post_snapshot,
         .hibernate_post_atomic_restore = swsusp_hibernate_post_atomic_restore,
         .hibernate_post_atomic_cleanup = swsusp_hibernate_post_atomic_cleanup,
         .hibernate_pre_create_image = swsusp_hibernate_pre_create_image,
@@ -714,11 +714,11 @@ static int swsusp_hibernate_prepare(void) {
         return 0;
 }
 
-static int swsusp_hibernate_pre_atomic_copy(void) {
+static int swsusp_hibernate_pre_snapshot(void) {
 	return create_basic_memory_bitmaps();
 }
 
-static int swsusp_hibernate_post_atomic_copy(bool *snapshot_test) {
+static int swsusp_hibernate_post_snapshot(bool *snapshot_test) {
         unsigned int flags = 0, error;
 
         if (hibernation_mode == HIBERNATION_PLATFORM)
@@ -917,7 +917,7 @@ int hibernate(void)
 
 	lock_device_hotplug();
 	/* Allocate memory management structures */
-	error = active_steps->hibernate_pre_atomic_copy();
+	error = active_steps->hibernate_pre_snapshot();
 	if (error)
 		goto Thaw;
 
@@ -926,7 +926,7 @@ int hibernate(void)
 		goto Free_bitmaps;
 
 	if (in_suspend) {
-                active_steps->hibernate_post_atomic_copy(&snapshot_test);
+                active_steps->hibernate_post_snapshot(&snapshot_test);
 		in_suspend = 0;
 		pm_restore_gfp_mask();
 	} else {

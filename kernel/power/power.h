@@ -346,8 +346,8 @@ extern int pm_wake_unlock(const char *buf);
 
 struct hibernation_steps {
         int (*hibernate_prepare) (void);
-        int (*hibernate_pre_atomic_copy) (void);
-        int (*hibernate_post_atomic_copy) (bool *test);
+        int (*hibernate_pre_snapshot) (void);
+        int (*hibernate_post_snapshot) (bool *test);
         void (*hibernate_post_atomic_restore) (void);
         void (*hibernate_post_atomic_cleanup) (void);
         int (*hibernate_snapshot_test) (void);
