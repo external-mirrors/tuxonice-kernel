@@ -290,6 +290,7 @@ static int toi_hibernate_post_atomic_copy(bool *test) {
 }
 
 static void toi_hibernate_post_atomic_restore(void) {
+	toi_copyback_high();
 }
 
 static void toi_hibernate_post_atomic_cleanup(void) {
