@@ -227,6 +227,8 @@ extern void toi_stop_other_threads(void);
 extern void toi_fs_info_preload(void);
 extern void toi_fs_info_free_preload(void);
 
+void toi_copyback_high(void);
+
 extern int toi_trace_index;
 #define TOI_TRACE_DEBUG(PFN, DESC, ...) \
   do { \

@@ -39,7 +39,7 @@ unsigned long toi_bootflags_mask;
 #ifdef CONFIG_HIGHMEM
 
 /**
- * copyback_high: Restore highmem pages.
+ * toi_copyback_high: Restore highmem pages.
  *
  * Highmem data and pbe lists are/can be stored in highmem.
  * The format is slightly different to the lowmem pbe lists
@@ -51,7 +51,7 @@ unsigned long toi_bootflags_mask;
  * instead of a union.
  **/
 
-static void copyback_high(void)
+void toi_copyback_high(void)
 {
   struct page *pbe_page = (struct page *) restore_highmem_pblist;
   struct pbe *this_pbe, *first_pbe;
@@ -98,7 +98,7 @@ static void copyback_high(void)
 }
 
 #else /* CONFIG_HIGHMEM */
-static void copyback_high(void) { }
+void toi_copyback_high(void) { }
 #endif
 
 char toi_wait_for_keypress_dev_console(int timeout)
@@ -267,7 +267,7 @@ int toi_lowlevel_builtin(void)
 
   if (!in_suspend) {
     events_check_enabled = false;
-    copyback_high();
+    toi_copyback_high();
     set_toi_state(TOI_NOW_RESUMING);
   } else {
     if (error)
