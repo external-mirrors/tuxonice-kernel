@@ -249,6 +249,8 @@ prepare:
     map_ps2_pages(1);
 
     if (result != -1 && !test_result_state(TOI_ABORTED)) {
+      toi_cond_pause(1, "About to copy pageset 1.");
+      toi_deactivate_storage(1);
       return 0;
     }
 
@@ -285,12 +287,39 @@ get_modules_error:
   return -EBUSY;
 }
 
-static int toi_hibernate_post_atomic_copy(bool *test) {
-  return 0;
-}
-
 static void toi_hibernate_post_atomic_restore(void) {
-	toi_copyback_high();
+  struct toi_boot_kernel_data *bkd;
+
+  toi_copyback_high();
+
+#ifdef CONFIG_KGDB
+  if (test_action_state(TOI_POST_RESUME_BREAKPOINT)) {
+    kgdb_breakpoint();
+  }
+#endif
+
+  if (toi_activate_storage(1))
+    panic("Failed to reactivate our storage.");
+
+  bkd = (struct toi_boot_kernel_data *) boot_kernel_data_buffer;
+
+  if (toi_activate_storage(1))
+    panic("Failed to reactivate our storage.");
+
+  toi_post_atomic_restore_modules(bkd);
+
+  toi_cond_pause(1, "About to reload secondary pagedir.");
+
+  if (read_pageset2(0))
+    panic("Unable to successfully reread the page cache.");
+
+  /*
+   * If the user wants to sleep again after resuming from full-off,
+   * it's most likely to be in order to suspend to ram, so we'll
+   * do this check after loading pageset2, to give them the fastest
+   * wakeup when they are ready to use the computer again.
+   */
+  toi_check_resleep();
 }
 
 static void toi_hibernate_post_atomic_cleanup(void) {
@@ -382,6 +411,8 @@ static int toi_hibernate_pre_create_image(void) {
 }
 
 static void toi_hibernate_post_create_image(int error) {
+  if (toi_activate_storage(1))
+    panic("Failed to reactivate our storage.");
 }
 
 static void toi_failed_restore_cleanup(void) {
@@ -911,7 +942,7 @@ static int do_post_image_write(void)
  **/
 static int __save_image(void)
 {
-  int temp_result, did_copy = 0;
+  int temp_result;
 
   toi_prepare_status(DONT_CLEAR_BAR, "Starting to save the image..");
 
@@ -929,21 +960,26 @@ static int __save_image(void)
 
   toi_cond_pause(1, "About to copy pageset 1.");
 
-  if (test_result_state(TOI_ABORTED)) {
-    return 1;
-  }
-
   toi_deactivate_storage(1);
 
-  toi_prepare_status(DONT_CLEAR_BAR, "Doing atomic copy/restore.");
+  return test_result_state(TOI_ABORTED);
+}
 
-  in_suspend = 1;
+int toi_hibernate_post_snapshot(bool *test) {
+  int result;
+  struct toi_boot_kernel_data *bkd =
+    (struct toi_boot_kernel_data *) boot_kernel_data_buffer;
 
-  if (toi_go_atomic(PMSG_FREEZE, 1)) {
-    goto Failed;
-  }
+  /*
+   * The boot kernel's data may be larger (newer version) or
+   * smaller (older version) than ours. Copy the minimum
+   * of the two sizes, so that we don't overwrite valid values
+   * from pre-atomic copy.
+   */
 
-  temp_result = toi_hibernate();
+  memcpy(&toi_bkd, (char *) boot_kernel_data_buffer,
+      min_t(int, sizeof(struct toi_boot_kernel_data),
+        bkd->size));
 
 #ifdef CONFIG_KGDB
   if (test_action_state(TOI_POST_RESUME_BREAKPOINT)) {
@@ -951,34 +987,17 @@ static int __save_image(void)
   }
 #endif
 
-  if (!temp_result) {
-    did_copy = 1;
-  }
-
-  /* We return here at resume time too! */
-  toi_end_atomic(ATOMIC_ALL_STEPS, in_suspend, temp_result);
-
-Failed:
   if (toi_activate_storage(1))
     panic("Failed to reactivate our storage.");
 
-  /* Resume time? */
-  if (!in_suspend) {
-    copyback_post();
-    return 0;
-  }
-
   /* Nope. Hibernating. So, see if we can save the image... */
 
-  if (temp_result || test_result_state(TOI_ABORTED)) {
-    if (did_copy)
+  if (test_result_state(TOI_ABORTED)) {
       goto abort_reloading_pagedir_two;
-    else
-      return 1;
   }
 
-  temp_result =  pagedir1.size + pagedir2.size;
-  toi_update_status(pagedir2.size, temp_result, NULL);
+  result =  pagedir1.size + pagedir2.size;
+  toi_update_status(pagedir2.size, result, NULL);
 
   if (test_result_state(TOI_ABORTED))
     goto abort_reloading_pagedir_two;
@@ -987,14 +1006,14 @@ Failed:
 
   toi_message(TOI_ANY_SECTION, TOI_LOW, 1, "-- Writing pageset1");
 
-  temp_result = write_pageset(&pagedir1);
+  result = write_pageset(&pagedir1);
 
   /* We didn't overwrite any memory, so no reread needs to be done. */
   if (test_action_state(TOI_TEST_FILTER_SPEED) ||
       test_action_state(TOI_TEST_BIO))
-    return 1;
+    return 0;
 
-  if (temp_result == 1 || test_result_state(TOI_ABORTED))
+  if (result == 1 || test_result_state(TOI_ABORTED))
     goto abort_reloading_pagedir_two;
 
   toi_cond_pause(1, "About to write header.");
@@ -1002,20 +1021,23 @@ Failed:
   if (test_result_state(TOI_ABORTED))
     goto abort_reloading_pagedir_two;
 
-  temp_result = write_image_header();
+  result = write_image_header();
 
-  if (!temp_result && !test_result_state(TOI_ABORTED))
+  if (result || test_result_state(TOI_ABORTED))
     return 0;
 
+  // @TODO Power down.
+  result = do_toi_step(STEP_HIBERNATE_POWERDOWN);
+
 abort_reloading_pagedir_two:
-  temp_result = read_pageset2(1);
+  result = read_pageset2(1);
 
   /* If that failed, we're sunk. Panic! */
-  if (temp_result)
+  if (result)
     panic("Attempt to reload pagedir 2 while aborting "
         "a hibernate failed.");
 
-  return 1;
+  return result;
 }
 
 static void map_ps2_pages(int enable)

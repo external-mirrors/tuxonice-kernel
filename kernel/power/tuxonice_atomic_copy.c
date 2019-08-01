@@ -83,41 +83,6 @@ static void free_pbe_list(struct pbe **list, int highmem)
 }
 
 /**
- * copyback_post - post atomic-restore actions
- *
- * After doing the atomic restore, we have a few more things to do:
- *        1) We want to retain some values across the restore, so we now copy
- *        these from the nosave variables to the normal ones.
- *        2) Set the status flags.
- *        3) Resume devices.
- *        4) Tell userui so it can redraw & restore settings.
- *        5) Reread the page cache.
- **/
-void copyback_post(void)
-{
-  struct toi_boot_kernel_data *bkd =
-    (struct toi_boot_kernel_data *) boot_kernel_data_buffer;
-
-  if (toi_activate_storage(1))
-    panic("Failed to reactivate our storage.");
-
-  toi_post_atomic_restore_modules(bkd);
-
-  toi_cond_pause(1, "About to reload secondary pagedir.");
-
-  if (read_pageset2(0))
-    panic("Unable to successfully reread the page cache.");
-
-  /*
-   * If the user wants to sleep again after resuming from full-off,
-   * it's most likely to be in order to suspend to ram, so we'll
-   * do this check after loading pageset2, to give them the fastest
-   * wakeup when they are ready to use the computer again.
-   */
-  toi_check_resleep();
-}
-
-/**
  * toi_copy_pageset1 - do the atomic copy of pageset1
  *
  * Make the atomic copy of pageset1. We can't use copy_page (as we once did)
