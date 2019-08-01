@@ -356,12 +356,13 @@ static int create_image(int platform_mode)
 	/* Restore control flow magically appears here */
 	restore_processor_state();
 	trace_suspend_resume(TPS("machine_suspend"), PM_EVENT_HIBERNATE, false);
-	if (error)
-		pr_err("Error %d creating hibernation image\n", error);
-
-	if (!in_suspend) {
+        if (in_suspend) {
+		if (error)
+			pr_err("Error %d creating hibernation image\n", error);
+        }
+        else {
 		events_check_enabled = false;
-		clear_free_pages();
+		active_steps->hibernate_post_atomic_restore();
 	}
 
 	platform_leave(platform_mode);
@@ -741,7 +742,9 @@ static int swsusp_hibernate_post_snapshot(bool *snapshot_test) {
         return error;
 }
 
-static void swsusp_hibernate_post_atomic_restore() { }
+static void swsusp_hibernate_post_atomic_restore() {
+	clear_free_pages();
+}
 
 static void swsusp_hibernate_post_atomic_cleanup(void) {
 	free_basic_memory_bitmaps();
