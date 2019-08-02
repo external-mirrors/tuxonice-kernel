@@ -1478,6 +1478,18 @@ int toi_launch_userspace_program(char *command, int channel_no,
   return retval;
 }
 
+/**
+ * Toggle whether images are written using TuxOnIce.
+ */
+static void toi_toggle_enabled(void) {
+  if (test_action_state(TOI_REPLACE_SWSUSP)) {
+    override_hibernation_steps(&toi_hibernation_steps);
+  }
+  else {
+    restore_hibernation_steps();
+  }
+}
+
 /*
  * This array contains entries that are automatically registered at
  * boot. Modules and the console code register their own entries separately.
