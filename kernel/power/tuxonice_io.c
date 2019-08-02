@@ -1768,9 +1768,6 @@ static int __read_pageset1(void)
 
   schedule_work_on(cpumask_first(cpu_online_mask), &freeze_work);
 
-  lock_device_hotplug();
-  set_toi_state(TOI_DEVICE_HOTPLUG_LOCKED);
-
   toi_cond_pause(1, "About to read original pageset1 locations.");
 
   /*
