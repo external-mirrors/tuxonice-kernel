@@ -63,11 +63,12 @@ enum {
 #define SYSFS_READONLY 0444
 #define SYSFS_RW 0644
 
-#define SYSFS_BIT(_name, _mode, _ul, _bit, _flags) { \
+#define SYSFS_BIT(_name, _mode, _ul, _bit, _flags, _wse) { \
   .attr = {.name  = _name , .mode   = _mode }, \
   .type = TOI_SYSFS_DATA_BIT, \
   .flags = _flags, \
-  .data = { .bit = { .bit_vector = _ul, .bit = _bit } } }
+  .data = { .bit = { .bit_vector = _ul, .bit = _bit } }, \
+  .write_side_effect = _wse }
 
 #define SYSFS_INT(_name, _mode, _int, _min, _max, _flags, _wse) { \
   .attr = {.name  = _name , .mode   = _mode }, \

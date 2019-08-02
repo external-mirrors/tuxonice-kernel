@@ -329,7 +329,7 @@ static struct toi_sysfs_data sysfs_params[] = {
   SYSFS_INT("trace", SYSFS_RW, &toi_trace_allocs, 0, TOI_ALLOC_PATHS, 0,
       NULL),
   SYSFS_BIT("find_max_mem_allocated", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_GET_MAX_MEM_ALLOCD, 0),
+      TOI_GET_MAX_MEM_ALLOCD, 0, 0),
   SYSFS_INT("enabled", SYSFS_RW, &toi_alloc_ops.enabled, 0, 1, 0,
       NULL)
 };

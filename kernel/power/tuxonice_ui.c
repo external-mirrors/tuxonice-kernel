@@ -215,7 +215,7 @@ static struct toi_sysfs_data sysfs_params[] = {
   SYSFS_UL("debug_sections", SYSFS_RW, &toi_bkd.toi_debug_state, 0,
       1 << 30, 0),
   SYSFS_BIT("log_everything", SYSFS_RW, &toi_bkd.toi_action, TOI_LOGALL,
-      0)
+      0, 0)
 #endif
 };
 

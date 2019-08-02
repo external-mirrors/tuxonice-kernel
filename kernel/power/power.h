@@ -361,11 +361,13 @@ struct hibernation_steps {
         int (*post_context_save) (void);
         int (*hibernate_pre_create_image) (void);
         void (*hibernate_post_create_image) (int error);
+        struct list_head list;
 };
 
 extern struct hibernation_steps *active_steps;
 void override_hibernation_steps(struct hibernation_steps *steps);
 void restore_hibernation_steps(void);
+void register_hibernation_implementation(struct hibernation_steps *steps);
 
 #ifdef CONFIG_TOI
 unsigned long toi_get_nonconflicting_page(void);

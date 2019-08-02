@@ -598,9 +598,9 @@ static void userui_cleanup_console(void)
 static struct toi_sysfs_data sysfs_params[] = {
 #if defined(CONFIG_NET) && defined(CONFIG_SYSFS)
   SYSFS_BIT("enable_escape", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_CAN_CANCEL, 0),
+      TOI_CAN_CANCEL, 0, 0),
   SYSFS_BIT("pause_between_steps", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_PAUSE, 0),
+      TOI_PAUSE, 0, 0),
   SYSFS_INT("enabled", SYSFS_RW, &userui_ops.enabled, 0, 1, 0, NULL),
   SYSFS_INT("progress_granularity", SYSFS_RW, &progress_granularity, 1,
       2048, 0, NULL),

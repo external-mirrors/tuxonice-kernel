@@ -101,6 +101,13 @@ struct hibernation_steps swsusp_hibernation_steps = {
         .post_context_save = swsusp_post_context_save,
 };
 
+struct list_head hibernation_implementations = LIST_HEAD_INIT(hibernation_implementations);
+
+struct hibernation_implementation {
+        struct list_head list;
+        struct hibernation_steps* steps;
+};
+
 struct hibernation_steps *active_steps = &swsusp_hibernation_steps;
 
 void override_hibernation_steps(struct hibernation_steps *steps) {
@@ -109,6 +116,10 @@ void override_hibernation_steps(struct hibernation_steps *steps) {
 
 void restore_hibernation_steps(void) {
         active_steps = &swsusp_hibernation_steps;
+}
+
+void register_hibernation_implementation(struct hibernation_steps *steps) {
+        list_add_tail(&steps->list, &hibernation_implementations);
 }
 
 bool freezer_test_done;
@@ -978,7 +989,7 @@ int hibernate(void)
  * attempts to recover gracefully and make the kernel return to the normal mode
  * of operation.
  */
-int software_resume(void)
+int _software_resume(void)
 {
 	int error = 0, nr_calls = 0;
 
@@ -1038,6 +1049,25 @@ Unlock:
 	mutex_unlock(&system_transition_mutex);
 	pm_pr_dbg("Hibernation image not present or could not be loaded.\n");
 	return error;
+}
+
+int software_resume(void)
+{
+        struct hibernation_steps *original = active_steps, *steps;
+
+        if (!hibernation_available()) {
+                pm_pr_dbg("Not trying to resume due to hibernation being disabled.");
+                return 0;
+        }
+
+        list_for_each_entry(steps, &hibernation_implementations, list) {
+                printk("Attempting to resume via %s", steps->name);
+                override_hibernation_steps(steps);
+                software_resume();
+        }
+
+        active_steps = original;
+        return 0;
 }
 
 late_initcall_sync(software_resume);
