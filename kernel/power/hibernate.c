@@ -83,6 +83,7 @@ extern int swsusp_post_context_save(void);
 static int load_image_and_restore(void);
 
 struct hibernation_steps swsusp_hibernation_steps = {
+        .name = "swsusp",
         .hibernate_prepare = swsusp_hibernate_prepare,
         .hibernate_pre_snapshot = swsusp_hibernate_pre_snapshot,
         .hibernate_post_snapshot = swsusp_hibernate_post_snapshot,

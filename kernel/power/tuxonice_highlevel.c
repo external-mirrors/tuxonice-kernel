@@ -160,6 +160,7 @@ static void toi_failed_restore_cleanup(void);
 extern int toi_post_context_save(void);
 
 struct hibernation_steps toi_hibernation_steps = {
+        .name = "TuxOnIce",
         .hibernate_prepare = toi_hibernate_prepare,
         .hibernate_pre_snapshot = toi_hibernate_pre_snapshot,
         .hibernate_post_snapshot = toi_hibernate_post_snapshot,
