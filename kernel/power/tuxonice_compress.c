@@ -124,6 +124,8 @@ static int toi_compress_rw_cleanup(int writing)
 
 static int toi_compress_init(int hibernate_or_resume)
 {
+  int result;
+
   if (!hibernate_or_resume)
     return 0;
 
@@ -132,7 +134,12 @@ static int toi_compress_init(int hibernate_or_resume)
 
   next_driver = toi_get_next_filter(&toi_compression_ops);
 
-  return next_driver ? 0 : -ECHILD;
+  result = next_driver ? 0 : -ECHILD;
+  if (result) {
+    printk("toi_compress_init failing because I have nowhere to send my output.");
+  }
+
+  return result;
 }
 
 /*
