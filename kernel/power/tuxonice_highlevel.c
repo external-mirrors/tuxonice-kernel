@@ -298,9 +298,6 @@ static void toi_hibernate_post_atomic_restore(void) {
   }
 #endif
 
-  if (toi_activate_storage(1))
-    panic("Failed to reactivate our storage.");
-
   bkd = (struct toi_boot_kernel_data *) boot_kernel_data_buffer;
 
   if (toi_activate_storage(1))
@@ -343,6 +340,10 @@ static void toi_hibernate_cleanup(void) {
 }
 
 static int toi_resume_can_resume(void) {
+  int result = -1;
+
+  set_toi_state(TOI_TRYING_TO_RESUME);
+
   oldfs = get_fs();
   set_fs(KERNEL_DS);
 
@@ -365,17 +366,22 @@ static int toi_resume_can_resume(void) {
   if (toi_initialise_modules_early(true))
     goto early_init_err;
 
+  if (!test_toi_state(TOI_RESUME_DEVICE_OK))
+    result = toi_attempt_to_parse_resume_device(0);
+
   if (!toiActiveAllocator) {
-    toi_attempt_to_parse_resume_device(true);
+    // printk("No active allocator yet. Invoking toi_attempt_to_parse_resume_device.");
+    // result = toiActiveAllocator->image_exists(1);
   }
 
-  if (!toi_initialise_modules_late(true)) {
+  if (result == 1 && !toi_initialise_modules_late(true)) {
     // Ensure we don't lock up when writing the header due to asking
     // external code to give us info about superblocks.
     toi_fs_info_preload();
     return 0;
   }
 
+  toi_deactivate_storage(0);
   toi_cleanup_modules(true);
 early_init_err:
   set_cpus_allowed_ptr(current, cpu_all_mask);
@@ -401,8 +407,7 @@ static void toi_resume_cleanup(void) {
 static int toi_load_image_prepare(void) {
   toi_start_other_threads();
 
-  if (do_toi_step(STEP_RESUME_CAN_RESUME) &&
-      !do_toi_step(STEP_RESUME_LOAD_PS1)) {
+  if (!do_toi_step(STEP_RESUME_LOAD_PS1)) {
     return 0;
   }
 
