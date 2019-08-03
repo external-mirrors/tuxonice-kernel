@@ -217,42 +217,7 @@ int toi_post_context_save(void)
   return toi_core_fns->post_context_save();
 }
 
-int try_tuxonice_hibernate(void)
-{
-  if (!toi_core_fns)
-    return -ENODEV;
-
-  return toi_core_fns->try_hibernate();
-}
-
-static int num_resume_calls;
-#ifdef CONFIG_TOI_IGNORE_LATE_INITCALL
-static int ignore_late_initcall = 1;
-#else
-static int ignore_late_initcall;
-#endif
-
 int toi_translate_err_default = TOI_CONTINUE_REQ;
-
-void try_tuxonice_resume(void)
-{
-  if (!hibernation_available())
-    return;
-
-  /* Don't let it wrap around eventually */
-  if (num_resume_calls < 2)
-    num_resume_calls++;
-
-  if (num_resume_calls == 1 && ignore_late_initcall) {
-    printk(KERN_INFO "TuxOnIce: Ignoring late initcall, as requested.\n");
-    return;
-  }
-
-  if (toi_core_fns)
-    toi_core_fns->try_resume();
-  else
-    printk(KERN_INFO "TuxOnIce core not loaded yet.\n");
-}
 
 int toi_lowlevel_builtin(void)
 {
@@ -455,17 +420,6 @@ static int __init toi_trace_allocs_setup(char *str)
 }
 __setup("toi_trace_allocs", toi_trace_allocs_setup);
 #endif
-
-static int __init toi_ignore_late_initcall_setup(char *str)
-{
-  int value;
-
-  if (sscanf(str, "=%d", &value))
-    ignore_late_initcall = value;
-
-  return 1;
-}
-__setup("toi_initramfs_resume_only", toi_ignore_late_initcall_setup);
 
 static int __init toi_force_no_multithreaded_setup(char *str)
 {

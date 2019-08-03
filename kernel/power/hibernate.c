@@ -36,6 +36,7 @@
 
 #include "tuxonice.h"
 
+static int software_resume_called;
 
 static int nocompress;
 static int noresume;
@@ -1046,6 +1047,25 @@ Unlock:
 	return error;
 }
 
+#ifdef CONFIG_HIBERNATION_IGNORE_LATE_INITCALL
+static int ignore_late_initcall = 1;
+#else
+static int ignore_late_initcall;
+#endif
+
+static int __init hibernation_ignore_late_initcall_setup(char *str)
+{
+  int value;
+
+  if (sscanf(str, "=%d", &value))
+    ignore_late_initcall = value;
+
+  printk(KERN_INFO "Hibernation %signoring late initcall.", value ? "not " : "");
+
+  return 1;
+}
+__setup("hibernation_initramfs_resume_only", hibernation_ignore_late_initcall_setup);
+
 int software_resume(void)
 {
         struct hibernation_steps *original = active_steps, *implementation;
@@ -1053,6 +1073,15 @@ int software_resume(void)
         if (!hibernation_available()) {
                 pm_pr_dbg("Not trying to resume due to hibernation being disabled.");
                 return 0;
+        }
+
+        if (!software_resume_called) {
+                software_resume_called = 1;
+
+		if (ignore_late_initcall) {
+			printk(KERN_INFO "Hibernation: Ignoring late initcall, as requested.\n");
+			return 0;
+		}
         }
 
         list_for_each_entry(implementation, &hibernation_implementations, list) {
