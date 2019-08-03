@@ -1309,6 +1309,7 @@ static const struct attribute_group attr_group = {
 
 static int __init pm_disk_init(void)
 {
+	register_hibernation_implementation(&swsusp_hibernation_steps);
 	return sysfs_create_group(power_kobj, &attr_group);
 }
 
