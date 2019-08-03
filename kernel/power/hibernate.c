@@ -1233,21 +1233,27 @@ static ssize_t resume_store(struct kobject *kobj, struct kobj_attribute *attr,
 	int len = n;
 	char *name;
 
-	if (len && buf[len-1] == '\n')
-		len--;
-	name = kstrndup(buf, len, GFP_KERNEL);
-	if (!name)
-		return -ENOMEM;
+	// Modified to allow:
+	// echo > /sys/power/resume to trigger resume.
+        // This will use a commandline provided resume= and let TOI scan.
+        if (len > 1) {
+		if (buf[len-1] == '\n')
+			len--;
+		name = kstrndup(buf, len, GFP_KERNEL);
+		if (!name)
+			return -ENOMEM;
 
-	res = name_to_dev_t(name);
-	kfree(name);
-	if (!res)
-		return -EINVAL;
+		res = name_to_dev_t(name);
+		kfree(name);
+		if (!res)
+			return -EINVAL;
 
-	lock_system_sleep();
-	swsusp_resume_device = res;
-	unlock_system_sleep();
-	pm_pr_dbg("Configured resume from disk to %u\n", swsusp_resume_device);
+		lock_system_sleep();
+		swsusp_resume_device = res;
+		unlock_system_sleep();
+		pm_pr_dbg("Configured resume from disk to %u\n", swsusp_resume_device);
+	}
+
 	noresume = 0;
 	software_resume();
 	return n;
