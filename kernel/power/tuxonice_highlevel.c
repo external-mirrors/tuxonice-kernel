@@ -96,7 +96,6 @@
 struct pagedir pagedir2 = {2};
 
 static mm_segment_t oldfs;
-static DEFINE_MUTEX(tuxonice_in_use);
 static int block_dump_save;
 static int tuxonice_nr_calls;
 
@@ -404,6 +403,22 @@ static int toi_load_image_prepare(void) {
 }
 
 static int toi_resume_pre_atomic_restore(void *saved_state) {
+  toi_prepare_status(DONT_CLEAR_BAR, "Atomic restore.");
+
+  memcpy(&toi_bkd.toi_nosave_commandline, saved_command_line,
+      strlen(saved_command_line));
+
+  toi_pre_atomic_restore_modules(&toi_bkd);
+
+  if (add_boot_kernel_data_pbe()) {
+  toi_free_pbe_list(&restore_pblist, 0);
+#ifdef CONFIG_HIGHMEM
+  toi_free_pbe_list(&restore_highmem_pblist, 1);
+#endif
+  }
+
+  toi_prepare_status(DONT_CLEAR_BAR, "Doing atomic copy/restore.");
+
   return 0;
 }
 
@@ -457,7 +472,6 @@ void toi_finish_anything(int hibernate_or_resume)
   }
 
   set_fs(oldfs);
-  mutex_unlock(&tuxonice_in_use);
 }
 
 /**
@@ -471,7 +485,6 @@ void toi_finish_anything(int hibernate_or_resume)
 int toi_start_anything(int hibernate_or_resume)
 {
   int error, flag;
-  mutex_lock(&tuxonice_in_use);
 
   oldfs = get_fs();
   set_fs(KERNEL_DS);
@@ -1191,6 +1204,7 @@ static int do_load_atomic_copy(void)
  *
  * Save and restore the pageset1 maps, when loading an alternate image.
  **/
+/**
 static void prepare_restore_load_alt_image(int prepare)
 {
   static struct memory_bitmap *pageset1_map_save, *pageset1_copy_map_save;
@@ -1211,6 +1225,7 @@ static void prepare_restore_load_alt_image(int prepare)
     clear_toi_state(TOI_LOADING_ALT_IMAGE);
   }
 }
+*/
 
 /**
  * do_toi_step - perform a step in hibernating or resuming
@@ -1232,14 +1247,8 @@ int do_toi_step(int step)
       return do_check_can_resume();
     case STEP_RESUME_LOAD_PS1:
       return do_load_atomic_copy();
-    case STEP_RESUME_DO_RESTORE:
-      /*
-       * If we succeed, this doesn't return.
-       * Instead, we return from do_save_image() in the
-       * hibernated kernel.
-       */
-      return toi_atomic_restore();
     case STEP_RESUME_ALT_IMAGE:
+       /*
       printk(KERN_INFO "Trying to resume alternate image.\n");
       in_suspend = 0;
       save_restore_alt_param(SAVE, NOQUIET);
@@ -1255,6 +1264,7 @@ int do_toi_step(int step)
 out:
       prepare_restore_load_alt_image(0);
       save_restore_alt_param(RESTORE, NOQUIET);
+     */
       break;
     case STEP_CLEANUP:
       do_cleanup(1, 0);
@@ -1265,140 +1275,6 @@ out:
   }
 
   return 0;
-}
-
-/* -- Functions for kickstarting a hibernate or resume --- */
-
-/**
- * toi_try_resume - try to do the steps in resuming
- *
- * Check if we have an image and if so try to resume. Clear the status
- * flags too.
- **/
-void toi_try_resume(void)
-{
-  set_toi_state(TOI_TRYING_TO_RESUME);
-  resume_attempted = 1;
-
-  toi_start_other_threads();
-
-  if (do_toi_step(STEP_RESUME_CAN_RESUME) &&
-      !do_toi_step(STEP_RESUME_LOAD_PS1))
-    do_toi_step(STEP_RESUME_DO_RESTORE);
-
-  toi_stop_other_threads();
-  do_cleanup(0, 0);
-
-  clear_toi_state(TOI_IGNORE_LOGLEVEL);
-  clear_toi_state(TOI_TRYING_TO_RESUME);
-  clear_toi_state(TOI_NOW_RESUMING);
-}
-
-/**
- * toi_sys_power_disk_try_resume - wrapper calling toi_try_resume
- *
- * Wrapper for when __toi_try_resume is called from swsusp resume path,
- * rather than from echo > /sys/power/tuxonice/do_resume.
- **/
-static void toi_sys_power_disk_try_resume(void)
-{
-  resume_attempted = 1;
-
-  /*
-   * There's a comment in kernel/power/disk.c that indicates
-   * we should be able to use mutex_lock_nested below. That
-   * doesn't seem to cut it, though, so let's just turn lockdep
-   * off for now.
-   */
-  lockdep_off();
-
-  if (toi_start_anything(SYSFS_RESUMING)) {
-    goto out;
-  }
-
-  toi_try_resume();
-
-  /*
-   * For initramfs, we have to clear the boot time
-   * flag after trying to resume
-   */
-  clear_toi_state(TOI_BOOT_TIME);
-
-  toi_finish_anything(SYSFS_RESUMING);
-out:
-  lockdep_on();
-}
-
-/**
- * toi_try_hibernate - try to start a hibernation cycle
- *
- * Start a hibernation cycle, coming in from either
- * echo > /sys/power/tuxonice/do_suspend
- *
- * or
- *
- * echo disk > /sys/power/state
- *
- * In the later case, we come in without pm_sem taken; in the
- * former, it has been taken.
- **/
-int toi_try_hibernate(void)
-{
-  int result = 0, sys_power_disk = 0, retries = 0;
-
-  if (!mutex_is_locked(&tuxonice_in_use)) {
-    /* Came in via /sys/power/disk */
-    if (toi_start_anything(SYSFS_HIBERNATING))
-      return -EBUSY;
-    sys_power_disk = 1;
-  }
-
-  if (test_toi_state(TOI_CLUSTER_MODE)) {
-    toi_initiate_cluster_hibernate();
-    goto out;
-  }
-
-prepare:
-  result = do_toi_step(STEP_HIBERNATE_PREPARE_IMAGE);
-
-  if (result)
-    goto out;
-
-  if (test_action_state(TOI_FREEZER_TEST))
-    goto out_restore_gfp_mask;
-
-  result = do_toi_step(STEP_HIBERNATE_SAVE_IMAGE);
-
-  if (test_result_state(TOI_EXTRA_PAGES_ALLOW_TOO_SMALL)) {
-    if (retries < 2) {
-      do_cleanup(0, 1);
-      retries++;
-      clear_result_state(TOI_ABORTED);
-      extra_pd1_pages_allowance = extra_pd1_pages_used + 500;
-      printk(KERN_INFO "Automatically adjusting the extra"
-          " pages allowance to %ld and restarting.\n",
-          extra_pd1_pages_allowance);
-      pm_restore_gfp_mask();
-      goto prepare;
-    }
-
-    printk(KERN_INFO "Adjusted extra pages allowance twice and "
-        "still couldn't hibernate successfully. Giving up.");
-  }
-
-  /* This code runs at resume time too! */
-  if (!result && in_suspend)
-    result = do_toi_step(STEP_HIBERNATE_POWERDOWN);
-
-out_restore_gfp_mask:
-  pm_restore_gfp_mask();
-out:
-  do_cleanup(1, 0);
-
-  if (sys_power_disk)
-    toi_finish_anything(SYSFS_HIBERNATING);
-
-  return result;
 }
 
 /*
@@ -1557,8 +1433,6 @@ static struct toi_sysfs_data sysfs_params[] = {
 static struct toi_core_fns my_fns = {
   .get_nonconflicting_page = __toi_get_nonconflicting_page,
   .post_context_save = __toi_post_context_save,
-  .try_hibernate = toi_try_hibernate,
-  .try_resume = toi_sys_power_disk_try_resume,
 };
 
 /**

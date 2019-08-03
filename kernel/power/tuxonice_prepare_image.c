@@ -385,28 +385,6 @@ unsigned long real_nr_free_pages(unsigned long zone_idx_mask)
 }
 
 /*
- * Discover how much extra memory will be required by the drivers
- * when they're asked to hibernate. We can then ensure that amount
- * of memory is available when we really want it.
- */
-static void get_extra_pd1_allowance(void)
-{
-  unsigned long orig_num_free = real_nr_free_pages(all_zones_mask), final;
-
-  toi_prepare_status(CLEAR_BAR, "Finding allowance for drivers.");
-
-  if (toi_go_atomic(PMSG_FREEZE, 1))
-    return;
-
-  final = real_nr_free_pages(all_zones_mask);
-  toi_end_atomic(ATOMIC_ALL_STEPS, 1, 0);
-
-  extra_pd1_pages_allowance = (orig_num_free > final) ?
-    orig_num_free - final + MIN_EXTRA_PAGES_ALLOWANCE :
-    MIN_EXTRA_PAGES_ALLOWANCE;
-}
-
-/*
  * Amount of storage needed, possibly taking into account the
  * expected compression ratio and possibly also ignoring our
  * allowance for extra pages.
@@ -865,36 +843,8 @@ static void update_image(int ps2_recalc)
 
   } while (header_storage_needed > old_header_req);
 
-  if (freeze_kernel_threads())
-    set_abort_result(TOI_FREEZING_FAILED);
-
 recalc:
   toi_recalculate_image_contents(0);
-}
-
-/* attempt_to_freeze
- *
- * Try to freeze processes.
- */
-
-static int attempt_to_freeze(void)
-{
-  int result;
-
-  /* Stop processes before checking again */
-  toi_prepare_status(CLEAR_BAR, "Freezing processes & syncing "
-      "filesystems.");
-  result = freeze_processes();
-
-  if (result)
-    set_abort_result(TOI_FREEZING_FAILED);
-
-  result = freeze_kernel_threads();
-
-  if (result)
-    set_abort_result(TOI_FREEZING_FAILED);
-
-  return result;
 }
 
 /* eat_memory
@@ -1015,12 +965,6 @@ int toi_prepare_image(void)
   fs_info_space_needed(1);
 
   no_ps2_needed = 0;
-
-  if (attempt_to_freeze())
-    return 1;
-
-  if (!extra_pd1_pages_allowance)
-    get_extra_pd1_allowance();
 
   storage_limit = toiActiveAllocator->storage_available();
 

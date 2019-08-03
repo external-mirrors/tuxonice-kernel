@@ -92,7 +92,6 @@ static enum toi_worker_commands toi_worker_command;
  **/
 int toi_attempt_to_parse_resume_device(int quiet)
 {
-  struct list_head *Allocator;
   struct toi_module_ops *thisAllocator;
   int result, returning = 0;
 
@@ -112,9 +111,7 @@ int toi_attempt_to_parse_resume_device(int quiet)
     goto cleanup;
   }
 
-  list_for_each(Allocator, &toiAllocators) {
-    thisAllocator = list_entry(Allocator, struct toi_module_ops,
-        type_list);
+  list_for_each_entry(thisAllocator, &toiAllocators, type_list) {
 
     /*
      * Not sure why you'd want to disable an allocator, but
@@ -1588,21 +1585,6 @@ static char *sanity_check(struct toi_header *sh)
   return NULL;
 }
 
-static DECLARE_WAIT_QUEUE_HEAD(freeze_wait);
-
-#define FREEZE_IN_PROGRESS (~0)
-
-static int freeze_result;
-
-static void do_freeze(struct work_struct *dummy)
-{
-  freeze_result = freeze_processes();
-  trap_non_toi_io = 1;
-  wake_up(&freeze_wait);
-}
-
-static DECLARE_WORK(freeze_work, do_freeze);
-
 /**
  * __read_pageset1 - test for the existence of an image and attempt to load it
  *
@@ -1764,9 +1746,6 @@ static int __read_pageset1(void)
   set_toi_state(TOI_NOW_RESUMING);
 
   current->flags |= PF_NOFREEZE;
-  freeze_result = FREEZE_IN_PROGRESS;
-
-  schedule_work_on(cpumask_first(cpu_online_mask), &freeze_work);
 
   toi_cond_pause(1, "About to read original pageset1 locations.");
 
@@ -1817,16 +1796,12 @@ static int __read_pageset1(void)
       toiActiveAllocator->mark_resume_attempted)
     toiActiveAllocator->mark_resume_attempted(1);
 
-  wait_event(freeze_wait, freeze_result != FREEZE_IN_PROGRESS);
 out:
   current->flags &= ~PF_NOFREEZE;
   toi_free_page(25, (unsigned long) header_buffer);
   return result;
 
 out_thaw:
-  wait_event(freeze_wait, freeze_result != FREEZE_IN_PROGRESS);
-  trap_non_toi_io = 0;
-  thaw_processes();
   toi_cleanup_console();
 out_remove_image:
   result = -EINVAL;

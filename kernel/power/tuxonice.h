@@ -199,9 +199,6 @@ extern void toi_finish_anything(int toi_or_resume);
 extern int save_image_part1(void);
 extern int toi_atomic_restore(void);
 
-extern int toi_try_hibernate(void);
-extern void toi_try_resume(void);
-
 extern int __toi_post_context_save(void);
 
 extern unsigned int nr_hibernates;

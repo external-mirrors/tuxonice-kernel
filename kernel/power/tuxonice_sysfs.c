@@ -26,11 +26,6 @@ static struct toi_sysfs_data sysfs_params[];
 
 #define to_sysfs_data(_attr) container_of(_attr, struct toi_sysfs_data, attr)
 
-static void toi_main_wrapper(void)
-{
-  toi_try_hibernate();
-}
-
 static ssize_t toi_attr_show(struct kobject *kobj, struct attribute *attr,
     char *page)
 {
@@ -211,19 +206,6 @@ static struct kobj_type toi_ktype = {
 
 struct kobject *tuxonice_kobj;
 
-/* Non-module sysfs entries.
- *
- * This array contains entries that are automatically registered at
- * boot. Modules and the console code register their own entries separately.
- */
-
-static struct toi_sysfs_data sysfs_params[] = {
-  SYSFS_CUSTOM("do_hibernate", SYSFS_WRITEONLY, NULL, NULL,
-      SYSFS_HIBERNATING, toi_main_wrapper),
-  SYSFS_CUSTOM("do_resume", SYSFS_WRITEONLY, NULL, NULL,
-      SYSFS_RESUMING, toi_try_resume)
-};
-
 void remove_toi_sysdir(struct kobject *kobj)
 {
   if (!kobj)
@@ -284,14 +266,8 @@ void toi_unregister_sysfs_file(struct kobject *kobj,
 
 void toi_cleanup_sysfs(void)
 {
-  int i,
-      numfiles = sizeof(sysfs_params) / sizeof(struct toi_sysfs_data);
-
   if (!toi_sysfs_initialised)
     return;
-
-  for (i = 0; i < numfiles; i++)
-    toi_unregister_sysfs_file(tuxonice_kobj, &sysfs_params[i]);
 
   kobject_put(tuxonice_kobj);
   toi_sysfs_initialised = 0;
@@ -304,9 +280,6 @@ void toi_cleanup_sysfs(void)
 
 static void toi_initialise_sysfs(void)
 {
-  int i;
-  int numfiles = sizeof(sysfs_params) / sizeof(struct toi_sysfs_data);
-
   if (toi_sysfs_initialised)
     return;
 
@@ -316,9 +289,6 @@ static void toi_initialise_sysfs(void)
     return;
 
   toi_sysfs_initialised = 1;
-
-  for (i = 0; i < numfiles; i++)
-    toi_register_sysfs_file(tuxonice_kobj, &sysfs_params[i]);
 }
 
 int toi_sysfs_init(void)
