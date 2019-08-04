@@ -158,6 +158,7 @@ static int toi_resume_pre_atomic_restore(void *saved_state);
 static void toi_failed_restore_cleanup(void);
 extern int toi_post_context_save(void);
 static void toi_remove_image(void);
+extern void toi_free_image_page(void *addr, int clear_nosave_free);
 
 struct hibernation_steps toi_hibernation_steps = {
         .name = "TuxOnIce",
@@ -178,6 +179,7 @@ struct hibernation_steps toi_hibernation_steps = {
         .post_context_save = toi_post_context_save,
         .remove_image = toi_remove_image,
         .get_safe_page = toi_get_nonconflicting_page,
+	.free_image_page = toi_free_image_page,
 };
 
 static void map_ps2_pages(int enable);
