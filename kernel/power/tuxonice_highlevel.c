@@ -157,6 +157,7 @@ static void toi_hibernate_post_create_image(int error);
 static int toi_resume_pre_atomic_restore(void *saved_state);
 static void toi_failed_restore_cleanup(void);
 extern int toi_post_context_save(void);
+static void toi_remove_image(void);
 
 struct hibernation_steps toi_hibernation_steps = {
         .name = "TuxOnIce",
@@ -175,6 +176,7 @@ struct hibernation_steps toi_hibernation_steps = {
         .resume_pre_atomic_restore = toi_resume_pre_atomic_restore,
         .resume_failed_atomic_restore_cleanup = toi_failed_restore_cleanup,
         .post_context_save = toi_post_context_save,
+        .remove_image = toi_remove_image,
 };
 
 static void map_ps2_pages(int enable);
@@ -447,6 +449,14 @@ static void toi_hibernate_post_create_image(int error) {
 static void toi_failed_restore_cleanup(void) {
 }
 
+static void toi_remove_image(void) {
+
+	toi_attempt_to_parse_resume_device(true);
+
+	if (toiActiveAllocator) {
+		toiActiveAllocator->remove_image();
+	}
+}
 
 /**
  * toi_finish_anything - cleanup after doing anything

@@ -80,6 +80,7 @@ static void swsusp_hibernate_post_create_image(int error);
 static int swsusp_resume_pre_atomic_restore(void *saved_state);
 static void swsusp_failed_restore_cleanup(void);
 extern int swsusp_post_context_save(void);
+static void swsusp_remove_image(void);
 
 static int load_image_and_restore(void);
 
@@ -100,6 +101,7 @@ struct hibernation_steps swsusp_hibernation_steps = {
         .resume_pre_atomic_restore = swsusp_resume_pre_atomic_restore,
         .resume_failed_atomic_restore_cleanup = swsusp_failed_restore_cleanup,
         .post_context_save = swsusp_post_context_save,
+        .remove_image = swsusp_remove_image,
 };
 
 LIST_HEAD(hibernation_implementations);
@@ -862,6 +864,9 @@ static void swsusp_failed_restore_cleanup(void) {
 	free_basic_memory_bitmaps();
 }
 
+static void swsusp_remove_image(void) {
+}
+
 static int load_image_and_restore(void)
 {
 	int error;
@@ -994,8 +999,13 @@ int _software_resume(void)
 	/*
 	 * If the user said "noresume".. bail out early.
 	 */
-	if (noresume || !hibernation_available())
+	if (!hibernation_available())
 		return 0;
+
+	if (noresume) {
+		active_steps->remove_image();
+		return 0;
+	}
 
 	/*
 	 * name_to_dev_t() below takes a sysfs buffer mutex when sysfs
