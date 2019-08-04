@@ -193,6 +193,8 @@ static int toi_hibernate_prepare(void) {
 
   pm_autosleep_lock();
 
+  toi_prepare_console();
+
   return 0;
 }
 
@@ -888,9 +890,6 @@ static int toi_init(int restarting)
     return 1;
 
   mark_nosave_pages();
-
-  if (!restarting)
-    toi_prepare_console();
 
   if (!restarting) {
     printk(KERN_ERR "Starting other threads.");
