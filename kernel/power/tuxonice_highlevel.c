@@ -195,6 +195,28 @@ static int toi_hibernate_prepare(void) {
 
   toi_prepare_console();
 
+  if (toi_initialise_modules_early(true)) {
+    printk("TuxOnIce: toi_initialise_modules_early failed!\n");
+    return 1;
+  }
+
+  if (!toiActiveAllocator) {
+    printk("Attempting to parse resume device.");
+    toi_attempt_to_parse_resume_device(false);
+    if (!toiActiveAllocator) {
+      toi_cleanup_modules(true);
+      return 1;
+    }
+  }
+
+  if (toi_initialise_modules_late(true)) {
+    return 1;
+  }
+
+  // Ensure we don't lock up when writing the header due to asking
+  // external code to give us info about superblocks.
+  toi_fs_info_preload();
+
   return 0;
 }
 
@@ -219,18 +241,6 @@ static int toi_hibernate_pre_snapshot(void) {
   block_dump = 0;
   set_cpus_allowed_ptr(current,
       cpumask_of(cpumask_first(cpu_online_mask)));
-
-  if (toi_initialise_modules_early(true))
-    goto early_init_err;
-
-  if (!toiActiveAllocator) {
-    toi_attempt_to_parse_resume_device(true);
-  }
-
-  if (!toi_initialise_modules_late(true)) {
-    // Ensure we don't lock up when writing the header due to asking
-    // external code to give us info about superblocks.
-    toi_fs_info_preload();
 
 prepare:
     result = do_toi_step(STEP_HIBERNATE_PREPARE_IMAGE);
@@ -282,11 +292,7 @@ out_restore_gfp_mask:
     pm_restore_gfp_mask();
 out:
     do_cleanup(1, 0);
-  }
 
-  toi_cleanup_modules(true);
-
-early_init_err:
   set_cpus_allowed_ptr(current, cpu_all_mask);
   block_dump_save = block_dump;
 get_modules_error:
@@ -342,6 +348,11 @@ static int toi_hibernate_snapshot_test(void) {
 }
 
 static void toi_hibernate_cleanup(void) {
+
+  toi_cleanup_modules(true);
+
+  toi_cleanup_console();
+
   pm_autosleep_unlock();
   set_fs(oldfs);
 }
@@ -476,7 +487,6 @@ void toi_finish_anything(int hibernate_or_resume)
 {
   int flag;
 
-  toi_running = 0;
   toi_fs_info_free_preload();
   toi_cleanup_modules(hibernate_or_resume);
   toi_put_modules();
@@ -823,9 +833,6 @@ static void do_cleanup(int get_debug_info, int restarting)
       printk(KERN_ERR "%s", buffer + (1023 * i));
     toi_free_page(20, (unsigned long) buffer);
   }
-
-  if (!restarting)
-    toi_cleanup_console();
 
   free_attention_list();
 
@@ -1191,7 +1198,7 @@ static int do_load_atomic_copy(void)
       !toi_attempt_to_parse_resume_device(0)) {
     /*
      * Without a usable storage device we can do nothing -
-     * even if noresume is given
+     * even if noresume is given.
      */
 
     if (!toiNumAllocators)
