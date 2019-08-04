@@ -102,6 +102,7 @@ struct hibernation_steps swsusp_hibernation_steps = {
         .resume_failed_atomic_restore_cleanup = swsusp_failed_restore_cleanup,
         .post_context_save = swsusp_post_context_save,
         .remove_image = swsusp_remove_image,
+        .get_safe_page = get_safe_page,
 };
 
 LIST_HEAD(hibernation_implementations);

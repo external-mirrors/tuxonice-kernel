@@ -158,13 +158,9 @@ static unsigned int allocated_unsafe_pages;
  * Each allocated image page is marked as PageNosave and PageNosaveFree so that
  * swsusp_free() can release it.
  */
-static void *get_image_page(gfp_t gfp_mask, int safe_needed)
+void *get_image_page(gfp_t gfp_mask, int safe_needed)
 {
 	void *res;
-
-        if (toi_running) {
-            return (void *) toi_get_nonconflicting_page();
-        }
 
 	res = (void *)get_zeroed_page(gfp_mask);
 	if (safe_needed)

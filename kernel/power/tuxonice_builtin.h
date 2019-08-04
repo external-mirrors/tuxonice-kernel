@@ -18,7 +18,7 @@ extern __nosavedata struct zone_data *toi_nosave_zone_list;
 extern __nosavedata unsigned long toi_nosave_max_pfn;
 #endif
 
-extern unsigned long toi_get_nonconflicting_page(void);
+extern unsigned long toi_get_nonconflicting_page(gfp_t gfp_mask);
 extern int toi_post_context_save(void);
 
 extern char toi_wait_for_keypress_dev_console(int timeout);

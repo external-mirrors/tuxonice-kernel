@@ -99,9 +99,11 @@ struct page *___toi_get_nonconflicting_page(int can_be_highmem)
   return page;
 }
 
-unsigned long __toi_get_nonconflicting_page(void)
+unsigned long toi_get_nonconflicting_page(gfp_t gfp_mask)
 {
-  struct page *page = ___toi_get_nonconflicting_page(0);
+  struct page *page;
+  page = ___toi_get_nonconflicting_page(0);
+
   return page ? (unsigned long) page_address(page) : 0;
 }
 
@@ -343,7 +345,7 @@ out:
 
 int add_boot_kernel_data_pbe(void)
 {
-  this_low_pbe->address = (char *) __toi_get_nonconflicting_page();
+  this_low_pbe->address = (char *) toi_get_nonconflicting_page(0);
   if (!this_low_pbe->address) {
     printk(KERN_INFO "Failed to get bkd atomic restore buffer.");
     return -ENOMEM;

@@ -177,6 +177,7 @@ struct hibernation_steps toi_hibernation_steps = {
         .resume_failed_atomic_restore_cleanup = toi_failed_restore_cleanup,
         .post_context_save = toi_post_context_save,
         .remove_image = toi_remove_image,
+        .get_safe_page = toi_get_nonconflicting_page,
 };
 
 static void map_ps2_pages(int enable);
