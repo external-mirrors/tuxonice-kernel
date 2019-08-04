@@ -606,4 +606,29 @@ static inline void page_key_write(void *address) {}
 
 #endif /* !CONFIG_ARCH_SAVE_PAGE_KEYS */
 
+struct hibernation_steps {
+        char *name;
+        int (*hibernate_prepare) (void);
+        int (*hibernate_pre_snapshot) (void);
+        int (*hibernate_post_snapshot) (bool *test);
+        void (*hibernate_post_atomic_restore) (void);
+        void (*hibernate_post_atomic_cleanup) (void);
+        int (*hibernate_snapshot_test) (void);
+        void (*hibernate_cleanup) (void);
+        int (*resume_can_resume) (void);
+        void (*resume_cleanup) (void);
+        int (*load_image_prepare) (void);
+        int (*resume_pre_atomic_restore) (void *saved_state);
+        void (*resume_failed_atomic_restore_cleanup) (void);
+        int (*post_context_save) (void);
+        int (*hibernate_pre_create_image) (void);
+        void (*hibernate_post_create_image) (int error);
+	void (*remove_image) (void);
+        unsigned long (*get_safe_page)(gfp_t gfp_mask);
+	void (*free_image_page) (void *addr, int clear_nosave_free);
+        struct list_head list;
+};
+
+extern struct hibernation_steps *active_steps;
+
 #endif /* _LINUX_SUSPEND_H */
