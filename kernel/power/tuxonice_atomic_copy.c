@@ -152,14 +152,14 @@ void toi_copy_pageset1(void)
 }
 
 /**
- * __toi_post_context_save - steps after saving the cpu context
+ * toi_post_context_save - steps after saving the cpu context
  *
  * Steps taken after saving the CPU state to make the actual
  * atomic copy.
  *
  * Called from swsusp_save in snapshot.c via toi_post_context_save.
  **/
-int __toi_post_context_save(void)
+int toi_post_context_save(void)
 {
   unsigned long old_ps1_size = pagedir1.size;
 
@@ -215,7 +215,6 @@ int __toi_post_context_save(void)
  *
  * High-level code which prepares to do the atomic copy. Loosely based
  * on the swsusp version, but with the following twists:
- *        - We set toi_running so the swsusp code uses our code paths.
  *        - We give better feedback regarding what goes wrong if there is a
  *          problem.
  *        - We use an extra function to call the assembly, just in case this code

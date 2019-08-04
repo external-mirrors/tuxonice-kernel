@@ -178,17 +178,6 @@ enum {
 #define restore_toi_state(saved_state) \
   do { toi_state = saved_state; } while (0)
 
-/*                == Module support ==                */
-
-struct toi_core_fns {
-  int (*post_context_save)(void);
-  unsigned long (*get_nonconflicting_page)(void);
-  int (*try_hibernate)(void);
-  void (*try_resume)(void);
-};
-
-extern struct toi_core_fns *toi_core_fns;
-
 /*                == All else ==                        */
 #define KB(x) ((x) << (PAGE_SHIFT - 10))
 #define MB(x) ((x) >> (20 - PAGE_SHIFT))
@@ -199,7 +188,7 @@ extern void toi_finish_anything(int toi_or_resume);
 extern int save_image_part1(void);
 extern int toi_atomic_restore(void);
 
-extern int __toi_post_context_save(void);
+extern int toi_post_context_save(void);
 
 extern unsigned int nr_hibernates;
 extern char alt_resume_param[256];

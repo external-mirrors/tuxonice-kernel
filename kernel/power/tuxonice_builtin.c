@@ -207,16 +207,6 @@ struct pagedir pagedir1 = {1};
 struct toi_cbw **toi_first_cbw;
 int toi_next_cbw;
 
-unsigned long toi_get_nonconflicting_page(void)
-{
-  return toi_core_fns->get_nonconflicting_page();
-}
-
-int toi_post_context_save(void)
-{
-  return toi_core_fns->post_context_save();
-}
-
 int toi_translate_err_default = TOI_CONTINUE_REQ;
 
 int toi_lowlevel_builtin(void)
@@ -256,7 +246,6 @@ unsigned long toi_state = ((1 << TOI_BOOT_TIME) |
 
 /* The number of hibernates we have started (some may have been cancelled) */
 unsigned int nr_hibernates;
-int toi_running;
 __nosavedata struct pbe *restore_highmem_pblist;
 
 int toi_trace_allocs;

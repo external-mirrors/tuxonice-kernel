@@ -569,7 +569,6 @@ int toi_start_anything(int hibernate_or_resume)
     // external code to give us info about superblocks.
     toi_fs_info_preload();
 
-    toi_running = 1; /* For the swsusp code we use :< */
     return 0;
   }
 
@@ -1456,11 +1455,6 @@ static struct toi_sysfs_data sysfs_params[] = {
 #endif
 };
 
-static struct toi_core_fns my_fns = {
-  .get_nonconflicting_page = __toi_get_nonconflicting_page,
-  .post_context_save = __toi_post_context_save,
-};
-
 /**
  * core_load - initialisation of TuxOnIce core
  *
@@ -1490,8 +1484,6 @@ static __init int core_load(void)
 
   for (i = 0; i < numfiles; i++)
     toi_register_sysfs_file(tuxonice_kobj, &sysfs_params[i]);
-
-  toi_core_fns = &my_fns;
 
   if (toi_alloc_init())
     return 1;
