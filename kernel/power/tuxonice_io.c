@@ -1741,8 +1741,6 @@ static int __read_pageset1(void)
     goto out_remove_image;
   }
 
-  toi_prepare_console();
-
   set_toi_state(TOI_NOW_RESUMING);
 
   current->flags |= PF_NOFREEZE;
@@ -1754,7 +1752,7 @@ static int __read_pageset1(void)
    * Initialize pageset1_map by reading the map from the image.
    */
   if (memory_bm_read(pageset1_map, toiActiveAllocator->rw_header_chunk))
-    goto out_thaw;
+    goto out_remove_image;
 
   /*
    * See toi_rw_cleanup in tuxonice_bio.c:
@@ -1764,7 +1762,7 @@ static int __read_pageset1(void)
   if (result) {
     printk(KERN_ERR "TuxOnIce: Failed to cleanup after reading the "
         "image header.\n");
-    goto out_thaw;
+    goto out_remove_image;
   }
 
   toi_cond_pause(1, "About to read pagedir.");
@@ -1776,7 +1774,7 @@ static int __read_pageset1(void)
   if (toi_get_pageset1_load_addresses()) {
     printk(KERN_INFO "TuxOnIce: Failed to get load addresses for "
         "pageset1.\n");
-    goto out_thaw;
+    goto out_remove_image;
   }
 
   /* Read the original kernel back */
@@ -1786,7 +1784,7 @@ static int __read_pageset1(void)
   if (read_pageset(&pagedir1, 0)) {
     toi_prepare_status(DONT_CLEAR_BAR, "Failed to read pageset 1.");
     result = -EIO;
-    goto out_thaw;
+    goto out_remove_image;
   }
 
   toi_cond_pause(1, "About to restore original kernel.");
@@ -1801,8 +1799,6 @@ out:
   toi_free_page(25, (unsigned long) header_buffer);
   return result;
 
-out_thaw:
-  toi_cleanup_console();
 out_remove_image:
   result = -EINVAL;
   if (!toi_keeping_image)
