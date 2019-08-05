@@ -159,6 +159,7 @@ static void toi_failed_restore_cleanup(void);
 extern int toi_post_context_save(void);
 static void toi_remove_image(void);
 extern void toi_free_image_page(void *addr, int clear_nosave_free);
+static void toi_resume_post_snapshot_restore(void);
 
 struct hibernation_steps toi_hibernation_steps = {
         .name = "TuxOnIce",
@@ -175,6 +176,7 @@ struct hibernation_steps toi_hibernation_steps = {
         .resume_cleanup = toi_resume_cleanup,
         .load_image_prepare = toi_load_image_prepare,
         .resume_pre_atomic_restore = toi_resume_pre_atomic_restore,
+        .resume_post_snapshot_restore = toi_resume_post_snapshot_restore,
         .resume_failed_atomic_restore_cleanup = toi_failed_restore_cleanup,
         .post_context_save = toi_post_context_save,
         .remove_image = toi_remove_image,
@@ -300,7 +302,7 @@ get_modules_error:
   return -EBUSY;
 }
 
-static void toi_hibernate_post_atomic_restore(void) {
+static void toi_resume_post_snapshot_restore() {
   struct toi_boot_kernel_data *bkd;
 
   toi_copyback_high();
@@ -313,10 +315,13 @@ static void toi_hibernate_post_atomic_restore(void) {
 
   bkd = (struct toi_boot_kernel_data *) boot_kernel_data_buffer;
 
+  toi_post_atomic_restore_modules(bkd);
+}
+
+static void toi_hibernate_post_atomic_restore(void) {
+
   if (toi_activate_storage(1))
     panic("Failed to reactivate our storage.");
-
-  toi_post_atomic_restore_modules(bkd);
 
   toi_cond_pause(1, "About to reload secondary pagedir.");
 
@@ -442,9 +447,9 @@ static int toi_resume_pre_atomic_restore(void *saved_state) {
   toi_pre_atomic_restore_modules(&toi_bkd);
 
   if (add_boot_kernel_data_pbe()) {
-  toi_free_pbe_list(&restore_pblist, 0);
+    toi_free_pbe_list(&restore_pblist, 0);
 #ifdef CONFIG_HIGHMEM
-  toi_free_pbe_list(&restore_highmem_pblist, 1);
+    toi_free_pbe_list(&restore_highmem_pblist, 1);
 #endif
   }
 

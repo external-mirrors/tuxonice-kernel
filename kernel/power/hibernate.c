@@ -78,6 +78,7 @@ static int swsusp_load_image_prepare(void);
 static int swsusp_hibernate_pre_create_image(void);
 static void swsusp_hibernate_post_create_image(int error);
 static int swsusp_resume_pre_atomic_restore(void *saved_state);
+static void swsusp_resume_post_snapshot_restore(void);
 static void swsusp_failed_restore_cleanup(void);
 extern int swsusp_post_context_save(void);
 static void swsusp_remove_image(void);
@@ -99,6 +100,7 @@ struct hibernation_steps swsusp_hibernation_steps = {
         .resume_cleanup = swsusp_resume_cleanup,
         .load_image_prepare = swsusp_load_image_prepare,
         .resume_pre_atomic_restore = swsusp_resume_pre_atomic_restore,
+        .resume_post_snapshot_restore = swsusp_resume_post_snapshot_restore,
         .resume_failed_atomic_restore_cleanup = swsusp_failed_restore_cleanup,
         .post_context_save = swsusp_post_context_save,
         .remove_image = swsusp_remove_image,
@@ -859,6 +861,9 @@ static int swsusp_resume_pre_atomic_restore(void *saved_state) {
         return error;
 }
 
+static void swsusp_resume_post_snapshot_restore() {
+}
+
 static void swsusp_failed_restore_cleanup(void) {
 	pr_err("Failed to load hibernation image, recovering.\n");
 	swsusp_free();
@@ -948,7 +953,7 @@ int hibernate(void)
 		pm_restore_gfp_mask();
 	} else {
 		pm_pr_dbg("Image restored successfully.\n");
-                active_steps->hibernate_post_atomic_restore();
+                active_steps->resume_post_snapshot_restore();
 	}
 
  Free_bitmaps:
