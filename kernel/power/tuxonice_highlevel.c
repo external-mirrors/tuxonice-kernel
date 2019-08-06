@@ -199,20 +199,19 @@ static int toi_hibernate_prepare(void) {
 
   if (toi_initialise_modules_early(true)) {
     printk("TuxOnIce: toi_initialise_modules_early failed!\n");
-    return 1;
+    goto error;
   }
 
   if (!toiActiveAllocator) {
     printk("Attempting to parse resume device.");
     toi_attempt_to_parse_resume_device(false);
     if (!toiActiveAllocator) {
-      toi_cleanup_modules(true);
-      return 1;
+      goto error;
     }
   }
 
   if (toi_initialise_modules_late(true)) {
-    return 1;
+    goto error;
   }
 
   // Ensure we don't lock up when writing the header due to asking
@@ -220,6 +219,10 @@ static int toi_hibernate_prepare(void) {
   toi_fs_info_preload();
 
   return 0;
+
+error:
+  toi_hibernate_cleanup();
+  return 1;
 }
 
 /**
