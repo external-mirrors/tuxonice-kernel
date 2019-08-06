@@ -158,7 +158,7 @@ static int toi_resume_pre_atomic_restore(void *saved_state);
 static void toi_failed_restore_cleanup(void);
 extern int toi_post_context_save(void);
 static void toi_remove_image(void);
-extern void toi_free_image_page(void *addr, int clear_nosave_free);
+static void toi_free_image_page(void *addr, int clear_nosave_free);
 static void toi_resume_post_snapshot_restore(void);
 
 struct hibernation_steps toi_hibernation_steps = {
@@ -480,6 +480,14 @@ static void toi_remove_image(void) {
 	if (toiActiveAllocator) {
 		toiActiveAllocator->remove_image();
 	}
+}
+
+static void toi_free_image_page(void *addr, int clear_nosave_free) {
+  struct page *page;
+
+  BUG_ON(!virt_addr_valid(addr));
+  page = virt_to_page(addr);
+  toi__free_page(29, page);
 }
 
 /**

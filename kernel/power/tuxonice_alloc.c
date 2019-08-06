@@ -255,14 +255,6 @@ void toi__free_page(int fail_num, struct page *page)
   __free_page(page);
 }
 
-void toi_free_image_page(void *addr, int clear_nosave_free) {
-  struct page *page;
-
-  BUG_ON(!virt_addr_valid(addr));
-  page = virt_to_page(addr);
-  toi__free_page(29, page);
-}
-
 void toi_free_pages(int fail_num, struct page *page, int order)
 {
 
