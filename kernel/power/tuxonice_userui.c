@@ -44,7 +44,6 @@ static char local_printf_buf[1024];        /* Same as printk - should be safe */
 
 static struct user_helper_data ui_helper_data;
 static struct toi_module_ops userui_ops;
-static int orig_kmsg;
 
 static char lastheader[512];
 static int lastheader_message_len;
