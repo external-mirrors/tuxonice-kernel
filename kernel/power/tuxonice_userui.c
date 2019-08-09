@@ -554,7 +554,6 @@ static void userui_cond_pause(int pause, char *message)
  */
 static void userui_prepare_console(void)
 {
-  orig_kmsg = vt_kmsg_redirect(fg_console + 1);
 
   ui_helper_data.pid = -1;
 
@@ -588,7 +587,6 @@ static void userui_cleanup_console(void)
   if (ui_helper_data.pid > -1)
     toi_netlink_close(&ui_helper_data);
 
-  vt_kmsg_redirect(orig_kmsg);
 }
 
 /*
