@@ -266,7 +266,7 @@ static void userui_message(u32 section, u32 level, u32 normally_logged,
 {
   struct userui_msg_params msg;
 
-  if ((level) && (level > console_loglevel))
+  if (ui_helper_data.pid == -1 || ((level) && (level > console_loglevel)))
     return;
 
   memset(&msg, 0, sizeof(msg));
