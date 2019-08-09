@@ -576,6 +576,16 @@ static void userui_prepare_console(void)
     printk(KERN_INFO "TuxOnIce: Userui program not configured.\n");
 }
 
+static void userui_start(void)
+{
+  if (!userui_ops.enabled) {
+    return;
+  }
+
+  toi_send_netlink_message(&ui_helper_data,
+      USERUI_MSG_START, NULL, 0);
+}
+
 /**
  * userui_cleanup_console - Cleanup after a cycle.
  *
@@ -630,6 +640,7 @@ static struct ui_ops my_ui_ops = {
   .abort                                = userui_abort_hibernate,
   .cond_pause                        = userui_cond_pause,
   .prepare                        = userui_prepare_console,
+  .start			  = userui_start,
   .cleanup                        = userui_cleanup_console,
   .wait_for_key                        = userui_wait_for_keypress,
 };

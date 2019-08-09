@@ -43,6 +43,7 @@ struct ui_ops {
   void (*cond_pause) (int pause, char *message);
   void (*abort)(int result_code, const char *fmt, ...);
   void (*prepare)(void);
+  void (*start)(void);
   void (*cleanup)(void);
   void (*message)(u32 section, u32 level, u32 normally_logged,
       const char *fmt, ...);
@@ -56,6 +57,11 @@ extern struct ui_ops *toi_current_ui;
 #define toi_prepare_console(void) \
   do { if (toi_current_ui) \
     (toi_current_ui->prepare)(); \
+  } while (0)
+
+#define toi_start_userui(void) \
+  do { if (toi_current_ui) \
+    (toi_current_ui->start)(); \
   } while (0)
 
 #define toi_cleanup_console(void) \

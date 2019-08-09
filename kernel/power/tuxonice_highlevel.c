@@ -234,7 +234,7 @@ error:
 static int toi_hibernate_pre_snapshot(void) {
   int result, retries = 0;
 
-  set_toi_state(TOI_NOTIFIERS_PREPARE);
+  toi_start_userui();
   toi_print_modules();
 
   if (toi_get_modules()) {
@@ -358,8 +358,6 @@ static int toi_hibernate_snapshot_test(void) {
 static void toi_hibernate_cleanup(void) {
 
   toi_cleanup_modules(true);
-
-  toi_cleanup_console();
 
   pm_autosleep_unlock();
   set_fs(oldfs);
@@ -1066,8 +1064,10 @@ int toi_hibernate_post_snapshot(bool *test) {
 
   /* We didn't overwrite any memory, so no reread needs to be done. */
   if (test_action_state(TOI_TEST_FILTER_SPEED) ||
-      test_action_state(TOI_TEST_BIO))
-    return 0;
+      test_action_state(TOI_TEST_BIO)) {
+    result = 0;
+    goto out;
+  }
 
   if (result == 1 || test_result_state(TOI_ABORTED))
     goto abort_reloading_pagedir_two;
@@ -1092,6 +1092,9 @@ abort_reloading_pagedir_two:
   if (result)
     panic("Attempt to reload pagedir 2 while aborting "
         "a hibernate failed.");
+
+out:
+  toi_cleanup_console();
 
   return result;
 }
