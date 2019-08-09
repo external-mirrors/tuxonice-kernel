@@ -73,7 +73,7 @@ void toi_send_netlink_message(struct user_helper_data *uhd,
 
   if (uhd->debug)
     printk(KERN_ERR "toi_send_netlink_message: Send "
-        "message type %d.\n", type);
+        "message type %x.\n", type);
 
   skb = toi_get_skb(uhd);
   if (!skb) {
@@ -187,7 +187,7 @@ static int toi_nl_gen_rcv_msg(struct user_helper_data *uhd,
   int err;
 
   if (uhd->debug)
-    printk(KERN_ERR "toi_user_rcv_skb: Received message %d.\n",
+    printk(KERN_ERR "toi_user_rcv_skb: Received message %x.\n",
         type);
 
   /* Let the more specific handler go first. It returns
