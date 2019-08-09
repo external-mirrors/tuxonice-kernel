@@ -102,8 +102,10 @@ static void ui_nl_set_state(int n)
  */
 static void userui_post_atomic_restore(struct toi_boot_kernel_data *bkd)
 {
-  toi_send_netlink_message(&ui_helper_data,
-      USERUI_MSG_POST_ATOMIC_RESTORE, NULL, 0);
+  if (ui_helper_data.pid > -1) {
+    toi_send_netlink_message(&ui_helper_data,
+        USERUI_MSG_POST_ATOMIC_RESTORE, NULL, 0);
+  }
 }
 
 /**
