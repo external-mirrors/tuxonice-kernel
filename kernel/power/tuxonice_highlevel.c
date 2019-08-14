@@ -349,6 +349,7 @@ static void toi_hibernate_post_atomic_cleanup(void) {
 	toi_put_modules();
 	pm_autosleep_unlock();
 	set_fs(oldfs);
+        toi_cleanup_console();
 }
 
 static int toi_hibernate_snapshot_test(void) {
@@ -1085,9 +1086,6 @@ abort_reloading_pagedir_two:
   if (result)
     panic("Attempt to reload pagedir 2 while aborting "
         "a hibernate failed.");
-
-out:
-  toi_cleanup_console();
 
   return result;
 }
