@@ -483,51 +483,28 @@ static void toi_free_image_page(void *addr, int clear_nosave_free) {
 
 /**
  * toi_finish_anything - cleanup after doing anything
- * @hibernate_or_resume:        Whether finishing a cycle or attempt at
- *                                resuming.
  *
  * This is our basic clean-up routine, matching start_anything below. We
  * call cleanup routines, drop module references and restore process fs and
  * cpus allowed masks, together with the global block_dump variable's value.
  **/
-void toi_finish_anything(int hibernate_or_resume)
+void toi_finish_anything(void)
 {
-  int flag;
-
   toi_fs_info_free_preload();
-  toi_cleanup_modules(hibernate_or_resume);
+  toi_cleanup_modules(false);
   toi_put_modules();
-  if (hibernate_or_resume) {
-    block_dump = block_dump_save;
-    set_cpus_allowed_ptr(current, cpu_all_mask);
-    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
-      PM_POST_HIBERNATION : PM_POST_RESTORE;
-    __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
-    clear_toi_state(TOI_NOTIFIERS_PREPARE);
-    pm_restore_console();
-    toi_alloc_print_debug_stats();
-    atomic_inc(&snapshot_device_available);
-    if (hibernate_or_resume == SYSFS_HIBERNATE) {
-      unlock_system_sleep();
-    }
-    else {
-      mutex_unlock(&system_transition_mutex);
-    }
-    pm_autosleep_unlock();
-  }
 
   set_fs(oldfs);
 }
 
 /**
  * toi_start_anything - basic initialisation for TuxOnIce
- * @toi_or_resume:        Whether starting a cycle or attempt at resuming.
  *
  * Our basic initialisation routine. Take references on modules, use the
  * kernel segment, recheck resume= if no active allocator is set, initialise
  * modules, save and reset block_dump and ensure we're running on CPU0.
  **/
-int toi_start_anything(int hibernate_or_resume)
+int toi_start_anything(void)
 {
   int error, flag;
 
@@ -536,54 +513,19 @@ int toi_start_anything(int hibernate_or_resume)
 
   toi_trace_index = 0;
 
-  if (hibernate_or_resume) {
-    pm_autosleep_lock();
-    if (hibernate_or_resume == SYSFS_HIBERNATE) {
-      lock_system_sleep();
-    }
-    else {
-      mutex_lock_nested(&system_transition_mutex, SINGLE_DEPTH_NESTING);
-    }
-
-    if (!atomic_add_unless(&snapshot_device_available, -1, 0))
-      goto snapshotdevice_unavailable;
-
-    pm_prepare_console();
-
-    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
-      PM_HIBERNATION_PREPARE : PM_RESTORE_PREPARE;
-
-    error = __pm_notifier_call_chain(flag, -1, &tuxonice_nr_calls);
-    if (error) {
-      tuxonice_nr_calls--;
-      goto notifier_chain_error;
-    }
-    set_toi_state(TOI_NOTIFIERS_PREPARE);
-
-
-    toi_print_modules();
-  }
-
   if (toi_get_modules()) {
     printk(KERN_INFO "TuxOnIce: Get modules failed!\n");
     goto get_modules_error;
   }
 
-  if (hibernate_or_resume) {
-    block_dump_save = block_dump;
-    block_dump = 0;
-    set_cpus_allowed_ptr(current,
-        cpumask_of(cpumask_first(cpu_online_mask)));
-  }
-
-  if (toi_initialise_modules_early(hibernate_or_resume))
+  if (toi_initialise_modules_early(false))
     goto early_init_err;
 
   if (!toiActiveAllocator) {
-    toi_attempt_to_parse_resume_device(!hibernate_or_resume);
+    toi_attempt_to_parse_resume_device(true);
   }
 
-  if (!toi_initialise_modules_late(hibernate_or_resume)) {
+  if (!toi_initialise_modules_late(false)) {
     // Ensure we don't lock up when writing the header due to asking
     // external code to give us info about superblocks.
     toi_fs_info_preload();
@@ -591,22 +533,11 @@ int toi_start_anything(int hibernate_or_resume)
     return 0;
   }
 
-  toi_cleanup_modules(hibernate_or_resume);
+  toi_cleanup_modules(false);
 early_init_err:
-  if (hibernate_or_resume) {
-    block_dump_save = block_dump;
-    set_cpus_allowed_ptr(current, cpu_all_mask);
-  }
 get_modules_error:
   toi_put_modules();
 notifier_chain_error:
-  if (hibernate_or_resume) {
-    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
-      PM_POST_HIBERNATION : PM_POST_RESTORE;
-    __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
-    pm_restore_console();
-    atomic_inc(&snapshot_device_available);
-  }
 snapshotdevice_unavailable:
   unlock_system_sleep();
   pm_autosleep_unlock();

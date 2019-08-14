@@ -33,7 +33,7 @@ static ssize_t toi_attr_show(struct kobject *kobj, struct attribute *attr,
   int len = 0;
   int full_prep = sysfs_data->flags & SYSFS_NEEDS_SM_FOR_READ;
 
-  if (full_prep && toi_start_anything(0))
+  if (full_prep && toi_start_anything())
     return -EBUSY;
 
   if (sysfs_data->flags & SYSFS_NEEDS_SM_FOR_READ)
@@ -72,7 +72,7 @@ static ssize_t toi_attr_show(struct kobject *kobj, struct attribute *attr,
     toi_cleanup_usm();
 
   if (full_prep)
-    toi_finish_anything(0);
+    toi_finish_anything();
 
   return len;
 }
@@ -90,7 +90,7 @@ static ssize_t toi_attr_store(struct kobject *kobj, struct attribute *attr,
   int assigned_temp_buffer = 0, result = count;
   struct toi_sysfs_data *sysfs_data = to_sysfs_data(attr);
 
-  if (toi_start_anything((sysfs_data->flags & SYSFS_HIBERNATE_OR_RESUME)))
+  if (toi_start_anything())
     return -EBUSY;
 
   ((char *) my_buf)[count] = 0;
@@ -190,7 +190,7 @@ static ssize_t toi_attr_store(struct kobject *kobj, struct attribute *attr,
   if (sysfs_data->flags & SYSFS_NEEDS_SM_FOR_WRITE)
     toi_cleanup_usm();
 
-  toi_finish_anything(sysfs_data->flags & SYSFS_HIBERNATE_OR_RESUME);
+  toi_finish_anything();
 
   return result;
 }
