@@ -447,13 +447,6 @@ static int toi_resume_pre_atomic_restore(void *saved_state) {
 
   toi_pre_atomic_restore_modules(&toi_bkd);
 
-  if (add_boot_kernel_data_pbe()) {
-    toi_free_pbe_list(&restore_pblist, 0);
-#ifdef CONFIG_HIGHMEM
-    toi_free_pbe_list(&restore_highmem_pblist, 1);
-#endif
-  }
-
   toi_prepare_status(DONT_CLEAR_BAR, "Doing atomic copy/restore.");
 
   return 0;
