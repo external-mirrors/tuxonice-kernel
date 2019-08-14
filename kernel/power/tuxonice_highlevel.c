@@ -1058,8 +1058,7 @@ int toi_hibernate_post_snapshot(bool *test) {
   /* We didn't overwrite any memory, so no reread needs to be done. */
   if (test_action_state(TOI_TEST_FILTER_SPEED) ||
       test_action_state(TOI_TEST_BIO)) {
-    result = 0;
-    goto out;
+    return 0;
   }
 
   if (result == 1 || test_result_state(TOI_ABORTED))
