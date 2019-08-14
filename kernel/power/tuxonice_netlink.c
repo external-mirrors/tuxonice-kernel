@@ -269,6 +269,11 @@ static int netlink_prepare(struct user_helper_data *uhd)
   uhd_list = uhd;
 
   uhd->sock_seq = 0x42c0ffee;
+
+  if (uhd->nl) {
+    toi_netlink_close_complete(uhd);
+  }
+
   uhd->nl = netlink_kernel_create(&init_net, uhd->netlink_id, &cfg);
   if (!uhd->nl) {
     printk(KERN_INFO "Failed to allocate netlink socket for %s.\n",
@@ -293,11 +298,9 @@ void toi_netlink_close(struct user_helper_data *uhd)
 
   toi_send_netlink_message(uhd, NETLINK_MSG_CLEANUP, NULL, 0);
 }
+
 int toi_netlink_setup(struct user_helper_data *uhd)
 {
-  /* In case userui didn't cleanup properly on us */
-  toi_netlink_close_complete(uhd);
-
   if (netlink_prepare(uhd) < 0) {
     printk(KERN_INFO "Netlink prepare failed.\n");
     return 1;
@@ -306,7 +309,6 @@ int toi_netlink_setup(struct user_helper_data *uhd)
   if (toi_launch_userspace_program(uhd->program, uhd->netlink_id,
         UMH_WAIT_EXEC, uhd->debug) < 0) {
     printk(KERN_INFO "Launch userspace program failed.\n");
-    toi_netlink_close_complete(uhd);
     return 1;
   }
 
@@ -316,7 +318,6 @@ int toi_netlink_setup(struct user_helper_data *uhd)
   if (uhd->pid == -1) {
     printk(KERN_INFO "%s: Failed to contact userspace process.\n",
         uhd->name);
-    toi_netlink_close_complete(uhd);
     return 1;
   }
 
