@@ -209,36 +209,8 @@ int toi_next_cbw;
 
 int toi_translate_err_default = TOI_CONTINUE_REQ;
 
-int toi_lowlevel_builtin(void)
-{
-  int error = 0;
-
-  save_processor_state();
-  trace_suspend_resume(TPS("machine_suspend"), PM_EVENT_HIBERNATE, true);
-  error = swsusp_arch_suspend();
-  /* Resume time code appears here */
-  restore_processor_state();
-  trace_suspend_resume(TPS("machine_suspend"), PM_EVENT_HIBERNATE, false);
-
-  if (!in_suspend) {
-    events_check_enabled = false;
-    toi_copyback_high();
-    set_toi_state(TOI_NOW_RESUMING);
-  } else {
-    if (error)
-      printk(KERN_ERR "Error %d hibernating\n", error);
-  }
-
-  return error;
-}
-
 unsigned long toi_compress_bytes_in;
 unsigned long toi_compress_bytes_out;
-
-int toi_in_suspend(void)
-{
-  return in_suspend;
-}
 
 unsigned long toi_state = ((1 << TOI_BOOT_TIME) |
     (1 << TOI_IGNORE_LOGLEVEL) |

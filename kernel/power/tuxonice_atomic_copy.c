@@ -209,38 +209,3 @@ int toi_post_context_save(void)
 
   return 0;
 }
-
-/**
- * toi_hibernate - high level code for doing the atomic copy
- *
- * High-level code which prepares to do the atomic copy. Loosely based
- * on the swsusp version, but with the following twists:
- *        - We give better feedback regarding what goes wrong if there is a
- *          problem.
- *        - We use an extra function to call the assembly, just in case this code
- *          is in a module (return address).
- **/
-int toi_hibernate(void)
-{
-  int error;
-
-  error = toi_lowlevel_builtin();
-
-  if (!error) {
-    struct toi_boot_kernel_data *bkd =
-      (struct toi_boot_kernel_data *) boot_kernel_data_buffer;
-
-    /*
-     * The boot kernel's data may be larger (newer version) or
-     * smaller (older version) than ours. Copy the minimum
-     * of the two sizes, so that we don't overwrite valid values
-     * from pre-atomic copy.
-     */
-
-    memcpy(&toi_bkd, (char *) boot_kernel_data_buffer,
-        min_t(int, sizeof(struct toi_boot_kernel_data),
-          bkd->size));
-  }
-
-  return error;
-}

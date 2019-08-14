@@ -11,8 +11,6 @@ extern unsigned int nr_hibernates;
 
 extern __nosavedata struct pbe *restore_highmem_pblist;
 
-int toi_lowlevel_builtin(void);
-
 #ifdef CONFIG_HIGHMEM
 extern __nosavedata struct zone_data *toi_nosave_zone_list;
 extern __nosavedata unsigned long toi_nosave_max_pfn;
@@ -29,7 +27,6 @@ extern int toi_translate_err_default;
 extern int toi_force_no_multithreaded;
 extern void toi_read_lock_tasklist(void);
 extern void toi_read_unlock_tasklist(void);
-extern int toi_in_suspend(void);
 extern void toi_generate_free_page_map(void);
 extern int toi_size_of_free_region(struct zone *zone, unsigned long start_pfn);
 
