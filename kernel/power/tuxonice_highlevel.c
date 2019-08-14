@@ -347,7 +347,6 @@ static void toi_hibernate_post_atomic_cleanup(void) {
 	set_cpus_allowed_ptr(current, cpu_all_mask);
 	block_dump_save = block_dump;
 	toi_put_modules();
-	pm_autosleep_unlock();
 	set_fs(oldfs);
         toi_cleanup_console();
 }
