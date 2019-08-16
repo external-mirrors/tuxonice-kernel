@@ -97,7 +97,6 @@ struct pagedir pagedir2 = {2};
 
 static mm_segment_t oldfs;
 static int block_dump_save;
-static int tuxonice_nr_calls;
 
 int toi_trace_index;
 
@@ -506,8 +505,6 @@ void toi_finish_anything(void)
  **/
 int toi_start_anything(void)
 {
-  int error, flag;
-
   oldfs = get_fs();
   set_fs(KERNEL_DS);
 
@@ -515,11 +512,11 @@ int toi_start_anything(void)
 
   if (toi_get_modules()) {
     printk(KERN_INFO "TuxOnIce: Get modules failed!\n");
-    goto get_modules_error;
+    goto init_err;
   }
 
   if (toi_initialise_modules_early(false))
-    goto early_init_err;
+    goto init_err;
 
   if (!toiActiveAllocator) {
     toi_attempt_to_parse_resume_device(true);
@@ -534,11 +531,8 @@ int toi_start_anything(void)
   }
 
   toi_cleanup_modules(false);
-early_init_err:
-get_modules_error:
+init_err:
   toi_put_modules();
-notifier_chain_error:
-snapshotdevice_unavailable:
   unlock_system_sleep();
   pm_autosleep_unlock();
   set_fs(oldfs);
