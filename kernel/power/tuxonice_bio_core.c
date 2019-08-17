@@ -792,7 +792,8 @@ static int toi_rw_cleanup(int writing)
   for (i = 0; i < NUM_REASONS; i++) {
     if (!atomic_read(&reasons[i]))
       continue;
-    printk(KERN_DEBUG "Waited for i/o due to %s %d times.\n",
+    toi_message(TOI_BIO, TOI_VERBOSE, 0,
+        "Waited for i/o due to %s %d times.\n",
         reason_name[i], atomic_read(&reasons[i]));
     atomic_set(&reasons[i], 0);
   }

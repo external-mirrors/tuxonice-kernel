@@ -831,7 +831,6 @@ static int toi_init(int restarting)
   mark_nosave_pages();
 
   if (!restarting) {
-    printk(KERN_ERR "Starting other threads.");
     toi_start_other_threads();
   }
 
