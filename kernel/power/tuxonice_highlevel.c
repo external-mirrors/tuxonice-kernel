@@ -321,22 +321,6 @@ static void toi_resume_post_snapshot_restore() {
 }
 
 static void toi_hibernate_post_atomic_restore(void) {
-
-  if (toi_activate_storage(1))
-    panic("Failed to reactivate our storage.");
-
-  toi_cond_pause(1, "About to reload secondary pagedir.");
-
-  if (read_pageset2(0))
-    panic("Unable to successfully reread the page cache.");
-
-  /*
-   * If the user wants to sleep again after resuming from full-off,
-   * it's most likely to be in order to suspend to ram, so we'll
-   * do this check after loading pageset2, to give them the fastest
-   * wakeup when they are ready to use the computer again.
-   */
-  toi_check_resleep();
 }
 
 static void toi_hibernate_post_atomic_cleanup(void) {
@@ -458,6 +442,19 @@ static int toi_hibernate_pre_create_image(void) {
 static void toi_hibernate_post_create_image(int error) {
   if (toi_activate_storage(1))
     panic("Failed to reactivate our storage.");
+
+  toi_cond_pause(1, "About to reload secondary pagedir.");
+
+  if (read_pageset2(0))
+    panic("Unable to successfully reread the page cache.");
+
+  /*
+   * If the user wants to sleep again after resuming from full-off,
+   * it's most likely to be in order to suspend to ram, so we'll
+   * do this check after loading pageset2, to give them the fastest
+   * wakeup when they are ready to use the computer again.
+   */
+  toi_check_resleep();
 }
 
 static void toi_failed_restore_cleanup(void) {
