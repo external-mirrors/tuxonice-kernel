@@ -544,7 +544,6 @@ static void userui_cond_pause(int pause, char *message)
     }
     last_key = userui_wait_for_keypress(0);
   }
-  schedule();
 }
 
 /**
