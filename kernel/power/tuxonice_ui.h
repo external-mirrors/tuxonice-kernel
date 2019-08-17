@@ -108,7 +108,7 @@ extern int toi_register_ui_ops(struct ui_ops *this_ui);
 #define toi_message(sn, lev, log, fmt, a...) do { } while (0)
 #endif
 
-#ifdef TOI_INTERACTIVE_DEBUGGING
+#ifdef CONFIG_TOI_INTERACTIVE_DEBUGGING
 #define toi_cond_pause(pause, message) \
   do { if (toi_current_ui) \
     (toi_current_ui->cond_pause)(pause, message); \

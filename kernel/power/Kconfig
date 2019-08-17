@@ -187,6 +187,16 @@ menuconfig TOI_CORE
 		---help---
 		  This entry allows you to specify a default path to the userui binary.
 
+	config TOI_INTERACTIVE_DEBUGGING
+		bool "Interactive debugging of TuxOnIce"
+		depends on TOI_USERUI
+		default n
+		---help---
+		  This option enables support for interactive debugging of TuxOnIce.
+		  To actually perform debugging, you'll need to have a userui that
+                  can display messages and receive keypresses, such as the default
+		  text mode program.
+
 	config TOI_DEFAULT_IMAGE_SIZE_LIMIT
 		int "Default image size limit"
 		range -2 65536 
