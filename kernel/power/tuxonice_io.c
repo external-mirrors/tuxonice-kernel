@@ -888,9 +888,9 @@ static int do_rw_loop(int write, int finish_at, struct memory_bitmap *pageflags,
     unsigned long next;
     char buffer[100];
 
-    sprintf(buffer, " %d/%d MB ", MB(io_barmax), MB(io_barmax));
+    sprintf(buffer, " %d/%d MB ", MB(io_base + io_finish_at), MB(io_barmax));
 
-    toi_update_status(io_barmax, io_barmax, buffer);
+    toi_update_status(io_base + io_finish_at, io_barmax, buffer);
 
     memory_bm_position_reset(io_map);
     next = memory_bm_next_pfn(io_map, 0);
