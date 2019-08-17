@@ -554,6 +554,8 @@ static unsigned long status_update(int writing, unsigned long done,
   unsigned long ticks_so_far = toi_bkd.toi_io_time[cs_index][1] + ticks;
   unsigned long msec = jiffies_to_msecs(abs(ticks_so_far));
   unsigned long pgs_per_s, estimate = 0, pages_left;
+  char status[100];
+  unsigned int done_mb = MB(done), total_mb = MB(io_barmax);
 
   if (msec) {
     pages_left = io_barmax - done;
@@ -562,13 +564,16 @@ static unsigned long status_update(int writing, unsigned long done,
       estimate = DIV_ROUND_UP(pages_left, pgs_per_s);
   }
 
-  if (estimate && ticks > HZ / 2)
-    return toi_update_status(done, io_barmax,
-        " %d/%d MB (%lu sec left)",
-        MB(done+1), MB(io_barmax), estimate);
+  if (estimate && ticks > HZ / 2) {
+    sprintf(status, " %d/%d MB (%lu sec left)",
+        done_mb, total_mb, estimate);
+  }
+  else {
+    sprintf(status, " %d/%d MB",
+        (unsigned int) done_mb, (unsigned int) total_mb);
+  }
 
-  return toi_update_status(done, io_barmax, " %d/%d MB",
-      MB(done+1), MB(io_barmax));
+  return toi_update_status(done, io_barmax, status);
 }
 
 /**
@@ -881,10 +886,11 @@ static int do_rw_loop(int write, int finish_at, struct memory_bitmap *pageflags,
 
   if (!io_result && !result && !test_result_state(TOI_ABORTED)) {
     unsigned long next;
+    char buffer[100];
 
-    toi_update_status(io_base + io_finish_at, io_barmax,
-        " %d/%d MB ",
-        MB(io_base + io_finish_at), MB(io_barmax));
+    sprintf(buffer, " %d/%d MB ", MB(io_barmax), MB(io_barmax));
+
+    toi_update_status(io_barmax, io_barmax, buffer);
 
     memory_bm_position_reset(io_map);
     next = memory_bm_next_pfn(io_map, 0);

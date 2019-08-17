@@ -57,7 +57,7 @@ struct ui_ops {
       const char *fmt, ...);
 };
 
-extern int toi_update_status(int val, int max, char *fmt, ...);
+extern int toi_update_status(u32 val, u32 max, char *fmt, ...);
 
 #ifdef CONFIG_TOI_USERUI
 extern struct ui_ops *toi_current_ui;

@@ -40,7 +40,7 @@ static char local_printf_buf[1024];        /* Same as printk - should be safe */
 struct ui_ops *toi_current_ui;
 #endif
 
-int toi_update_status(int val, int max, char *fmt, ... )
+int toi_update_status(u32 val, u32 max, char *fmt, ... )
 {
   int result = 0;
 #ifdef CONFIG_TOI_USERUI
