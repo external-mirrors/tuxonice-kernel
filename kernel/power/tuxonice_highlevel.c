@@ -402,6 +402,7 @@ static int toi_resume_can_resume(void) {
     // Ensure we don't lock up when writing the header due to asking
     // external code to give us info about superblocks.
     toi_fs_info_preload();
+    toi_prepare_console();
     return 0;
   }
 
@@ -424,6 +425,7 @@ static void toi_resume_cleanup(void) {
   set_cpus_allowed_ptr(current, cpu_all_mask);
   toi_put_modules();
   toi_alloc_print_debug_stats();
+  toi_cleanup_console();
   pm_autosleep_unlock();
   set_fs(oldfs);
 }
@@ -1135,6 +1137,8 @@ static int do_load_atomic_copy(void)
     toi_deactivate_storage(0);
     return 1;
   }
+
+  toi_start_userui();
 
   if (allocate_bitmaps())
     return 1;
