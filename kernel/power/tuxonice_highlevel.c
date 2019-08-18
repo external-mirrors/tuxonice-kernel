@@ -428,17 +428,6 @@ static void toi_resume_cleanup(void) {
   set_fs(oldfs);
 }
 
-static int toi_load_image_prepare(void) {
-  toi_start_other_threads();
-
-  if (!do_toi_step(STEP_RESUME_LOAD_PS1)) {
-    return 0;
-  }
-
-  do_cleanup(0, 0);
-  return 1;
-}
-
 static int toi_resume_pre_atomic_restore(void *saved_state) {
   toi_prepare_status(DONT_CLEAR_BAR, "Atomic restore.");
 
@@ -1161,6 +1150,17 @@ static int do_load_atomic_copy(void)
     return 1;
 
   return 0;
+}
+
+static int toi_load_image_prepare(void) {
+  toi_start_other_threads();
+
+  if (!do_load_atomic_copy()) {
+    return 0;
+  }
+
+  do_cleanup(0, 0);
+  return 1;
 }
 
 /**
