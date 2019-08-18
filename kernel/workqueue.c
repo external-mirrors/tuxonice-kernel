@@ -1909,9 +1909,6 @@ static struct worker *create_worker(struct worker_pool *pool)
 	int id = -1;
 	char id_buf[16];
 
-        if (workqueue_freezing)
-                return NULL;
-
 	/* ID is needed to determine kthread name */
 	id = ida_simple_get(&pool->worker_ida, 0, 0, GFP_KERNEL);
 	if (id < 0)
@@ -2573,8 +2570,6 @@ repeat:
 	/* rescuers should never participate in concurrency management */
 	WARN_ON_ONCE(!(rescuer->flags & WORKER_NOT_RUNNING));
 	schedule();
-        if (pm_nosig_freezing)
-                try_to_freeze();
 	goto repeat;
 }
 
@@ -5161,11 +5156,14 @@ bool freeze_workqueues_busy(void)
 		for_each_pwq(pwq, wq) {
 			WARN_ON_ONCE(pwq->nr_active < 0);
 			if (pwq->nr_active) {
-                                drain_workqueue(wq);
+				busy = true;
+				rcu_read_unlock_sched();
+				goto out_unlock;
 			}
 		}
 		rcu_read_unlock_sched();
 	}
+out_unlock:
 	mutex_unlock(&wq_pool_mutex);
 	return busy;
 }
