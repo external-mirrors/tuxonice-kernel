@@ -194,6 +194,8 @@ static int toi_hibernate_prepare(void) {
 
   pm_autosleep_lock();
 
+  block_dump_save = block_dump;
+
   toi_prepare_console();
 
   if (toi_initialise_modules_early(true)) {
