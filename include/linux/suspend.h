@@ -544,6 +544,73 @@ extern __printf(2, 3) void __pm_pr_dbg(bool defer, const char *fmt, ...);
 	no_printk(KERN_DEBUG fmt, ##__VA_ARGS__)
 #endif
 
+enum {
+	TOI_CAN_HIBERNATE,
+	TOI_CAN_RESUME,
+	TOI_RESUME_DEVICE_OK,
+	TOI_NORESUME_SPECIFIED,
+	TOI_SANITY_CHECK_PROMPT,
+	TOI_CONTINUE_REQ,
+	TOI_RESUMED_BEFORE,
+	TOI_BOOT_TIME,
+	TOI_NOW_RESUMING,
+	TOI_IGNORE_LOGLEVEL,
+	TOI_TRYING_TO_RESUME,
+	TOI_LOADING_ALT_IMAGE,
+	TOI_STOP_RESUME,
+	TOI_IO_STOPPED,
+	TOI_NOTIFIERS_PREPARE,
+	TOI_CLUSTER_MODE,
+	TOI_BOOT_KERNEL,
+	TOI_DEVICE_HOTPLUG_LOCKED,
+};
+
+#ifdef CONFIG_TOI
+
+/* Used in init dir files */
+extern unsigned long toi_state;
+#define set_toi_state(bit) (set_bit(bit, &toi_state))
+#define clear_toi_state(bit) (clear_bit(bit, &toi_state))
+#define test_toi_state(bit) (test_bit(bit, &toi_state))
+extern int toi_running;
+
+#define test_action_state(bit) (test_bit(bit, &toi_bkd.toi_action))
+extern int try_tuxonice_hibernate(void);
+
+#else /* !CONFIG_TOI */
+
+#define toi_state		(0)
+#define set_toi_state(bit) do { } while (0)
+#define clear_toi_state(bit) do { } while (0)
+#define test_toi_state(bit) (0)
+#define toi_running (0)
+
+static inline int try_tuxonice_hibernate(void) { return 0; }
+#define test_action_state(bit) (0)
+
+#endif /* CONFIG_TOI */
+
+#ifdef CONFIG_HIBERNATION
+#ifdef CONFIG_TOI
+extern void try_tuxonice_resume(void);
+#else
+#define try_tuxonice_resume() do { } while (0)
+#endif
+
+extern int resume_attempted;
+extern int software_resume(void);
+
+static inline void check_resume_attempted(void)
+{
+	if (resume_attempted)
+		return;
+
+	software_resume();
+}
+#else
+#define check_resume_attempted() do { } while (0)
+#define resume_attempted (0)
+#endif
 #define pm_pr_dbg(fmt, ...) \
 	__pm_pr_dbg(false, fmt, ##__VA_ARGS__)
 
@@ -594,5 +661,31 @@ static inline void page_key_memorize(unsigned long *pfn) {}
 static inline void page_key_write(void *address) {}
 
 #endif /* !CONFIG_ARCH_SAVE_PAGE_KEYS */
+
+struct hibernation_steps {
+        char *name;
+        int (*hibernate_prepare) (void);
+        int (*hibernate_pre_snapshot) (void);
+        int (*hibernate_post_snapshot) (bool *test);
+        void (*hibernate_post_atomic_restore) (void);
+        void (*hibernate_post_atomic_cleanup) (void);
+        int (*hibernate_snapshot_test) (void);
+        void (*hibernate_cleanup) (void);
+        int (*resume_can_resume) (void);
+        void (*resume_cleanup) (void);
+        int (*load_image_prepare) (void);
+        int (*resume_pre_atomic_restore) (void *saved_state);
+        void (*resume_post_snapshot_restore) (void);
+        void (*resume_failed_atomic_restore_cleanup) (void);
+        int (*post_context_save) (void);
+        int (*hibernate_pre_create_image) (void);
+        void (*hibernate_post_create_image) (int error);
+	void (*remove_image) (void);
+        unsigned long (*get_safe_page)(gfp_t gfp_mask);
+	void (*free_image_page) (void *addr, int clear_nosave_free);
+        struct list_head list;
+};
+
+extern struct hibernation_steps *active_steps;
 
 #endif /* _LINUX_SUSPEND_H */

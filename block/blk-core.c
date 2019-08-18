@@ -58,6 +58,8 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(block_unplug);
 
 DEFINE_IDA(blk_queue_ida);
 
+int trap_non_toi_io;
+
 /*
  * For queue allocation
  */
@@ -1097,6 +1099,13 @@ EXPORT_SYMBOL_GPL(direct_make_request);
  */
 blk_qc_t submit_bio(struct bio *bio)
 {
+	if (unlikely(trap_non_toi_io && !bio_flagged(bio, BIO_TOI))) {
+                dump_stack();
+                while(trap_non_toi_io) {
+                        ssleep(1);
+                }
+        }
+
 	/*
 	 * If it's a regular read/write or a barrier with data attached,
 	 * go through the normal accounting stuff before submission.
