@@ -344,13 +344,10 @@ static void toi_hibernate_post_atomic_restore(void) {
 
 static void toi_hibernate_post_atomic_cleanup(void) {
 	pm_restore_gfp_mask();
-	toi_fs_info_free_preload();
 	do_cleanup(1, 0);
 	set_cpus_allowed_ptr(current, cpu_all_mask);
-	block_dump_save = block_dump;
 	toi_put_modules();
 	set_fs(oldfs);
-        toi_cleanup_console();
 }
 
 static int toi_hibernate_snapshot_test(void) {
@@ -359,8 +356,10 @@ static int toi_hibernate_snapshot_test(void) {
 
 static void toi_hibernate_cleanup(void) {
 
+  toi_fs_info_free_preload();
   toi_cleanup_modules(true);
-
+  toi_cleanup_console();
+  block_dump = block_dump_save;
   pm_autosleep_unlock();
   set_fs(oldfs);
 }
