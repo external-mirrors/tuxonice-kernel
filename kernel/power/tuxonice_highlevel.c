@@ -337,6 +337,7 @@ static void toi_resume_post_snapshot_restore() {
 }
 
 static void toi_hibernate_post_atomic_restore(void) {
+  memcpy((char *) &toi_bkd, (char *) boot_kernel_data_buffer, sizeof(struct toi_boot_kernel_data));
 }
 
 static void toi_hibernate_post_atomic_cleanup(void) {
@@ -447,6 +448,8 @@ static int toi_resume_pre_atomic_restore(void *saved_state) {
   toi_pre_atomic_restore_modules(&toi_bkd);
 
   toi_prepare_status(DONT_CLEAR_BAR, "Doing atomic copy/restore.");
+
+  add_boot_kernel_data_pbe();
 
   return 0;
 }

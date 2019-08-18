@@ -31,7 +31,6 @@
 static int ptoi_pfn;
 static struct pbe *this_low_pbe;
 static struct pbe **last_low_pbe_ptr;
-static int add_boot_kernel_data_pbe(void);
 
 void toi_reset_alt_image_pageset2_pfn(void)
 {
@@ -177,11 +176,6 @@ int toi_get_pageset1_load_addresses(void)
     goto out;
   }
   this_low_pbe = (struct pbe *) page_address(low_pbe_page);
-
-  if (add_boot_kernel_data_pbe()) {
-    result = -ENOMEM;
-    goto out;
-  }
 
   /*
    * Next, allocate the number of pages we need.
@@ -349,7 +343,7 @@ out:
   return result;
 }
 
-static int add_boot_kernel_data_pbe(void)
+int add_boot_kernel_data_pbe(void)
 {
   this_low_pbe->address = (char *) toi_get_nonconflicting_page(0);
   if (!this_low_pbe->address) {
@@ -361,7 +355,7 @@ static int add_boot_kernel_data_pbe(void)
   this_low_pbe->next = NULL;
 
   toi_bkd.size = sizeof(toi_bkd);
-  memcpy(this_low_pbe->address, &toi_bkd, sizeof(toi_bkd));
+  memcpy((char *) this_low_pbe->address, &toi_bkd, sizeof(toi_bkd));
 
   *last_low_pbe_ptr = this_low_pbe;
   return 0;
