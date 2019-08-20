@@ -342,10 +342,6 @@ static void toi_end_bio(struct bio *bio)
 {
   struct page *page = bio_first_page_all(bio);
 
-  toi_message(TOI_IO, TOI_HIGH, 1,
-      "bio completion - waiting on page = %p. %d in progress, %d done.",
-        waiting_on, atomic_read(&toi_io_in_progress), atomic_read(&toi_io_done));
-
   BUG_ON(bio->bi_status == BLK_STS_IOERR);
 
   unlock_page(page);
