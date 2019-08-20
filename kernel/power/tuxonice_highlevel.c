@@ -391,12 +391,12 @@ static int toi_resume_can_resume(void) {
   if (toi_initialise_modules_early(true))
     goto early_init_err;
 
-  if (!test_toi_state(TOI_RESUME_DEVICE_OK))
-    result = toi_attempt_to_parse_resume_device(0);
-
   if (!toiActiveAllocator) {
-    // printk("No active allocator yet. Invoking toi_attempt_to_parse_resume_device.");
-    // result = toiActiveAllocator->image_exists(1);
+    toi_attempt_to_parse_resume_device(0);
+  }
+
+  if (toiActiveAllocator) {
+    result = toiActiveAllocator->image_exists(0);
   }
 
   if (result == 1 && !toi_initialise_modules_late(true)) {
@@ -1083,7 +1083,7 @@ int do_check_can_resume(void)
     return -1;
 
   if (!test_toi_state(TOI_RESUME_DEVICE_OK))
-    toi_attempt_to_parse_resume_device(1);
+    toi_attempt_to_parse_resume_device(0);
 
   if (toiActiveAllocator)
     result = toiActiveAllocator->image_exists(1);
