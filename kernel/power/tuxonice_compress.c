@@ -177,14 +177,13 @@ static int toi_compress_rw_init(int rw, int stream_number)
  *                 modules, -ECHILD if we have a broken pipeline or -EIO if
  *                 zlib errs.
  */
-static int toi_compress_write_page(unsigned long index, int buf_type,
-    void *buffer_page, unsigned int buf_size)
+static int toi_compress_write_page(unsigned long index, unsigned int *buf_flags,
+    void *buffer_page, unsigned int *buf_size)
 {
   int ret = 0, cpu = smp_processor_id();
   struct cpu_context *ctx = &per_cpu(contexts, cpu);
   u8* output_buffer = buffer_page;
-  int output_len = buf_size;
-  int out_buf_type = buf_type;
+  int output_len = *buf_size;
 
   if (ctx->transform) {
 
@@ -192,7 +191,7 @@ static int toi_compress_write_page(unsigned long index, int buf_type,
     ctx->len = OUT_BUF_SIZE;
 
     ret = crypto_comp_compress(ctx->transform,
-        ctx->buffer_start, buf_size,
+        ctx->buffer_start, *buf_size,
         ctx->output_buffer, &ctx->len);
 
     TOI_UNMAP(buffer_page);
@@ -201,24 +200,24 @@ static int toi_compress_write_page(unsigned long index, int buf_type,
         "CPU %d, index %lu: %d bytes",
         cpu, index, ctx->len);
 
-    if (!ret && ctx->len < buf_size) { /* some compression */
+    if (!ret && ctx->len < *buf_size) { /* some compression */
       output_buffer = ctx->output_buffer;
       output_len = ctx->len;
-      out_buf_type = TOI_VIRT;
+      *buf_flags |= TOI_BUF_COMPRESS;
     }
 
   }
 
   mutex_lock(&stats_lock);
 
-  toi_compress_bytes_in += buf_size;
+  toi_compress_bytes_in += *buf_size;
   toi_compress_bytes_out += output_len;
 
   mutex_unlock(&stats_lock);
 
   if (!ret)
-    ret = next_driver->write_page(index, out_buf_type,
-        output_buffer, output_len);
+    ret = next_driver->write_page(index, buf_flags,
+        output_buffer, &output_len);
 
   return ret;
 }
@@ -231,7 +230,7 @@ static int toi_compress_write_page(unsigned long index, int buf_type,
  * is filled.
  * Zero if successful. Error condition from me or from downstream on failure.
  */
-static int toi_compress_read_page(unsigned long *index, int buf_type,
+static int toi_compress_read_page(unsigned long *index, unsigned int *buf_flags,
     void *buffer_page, unsigned int *buf_size)
 {
   int ret, cpu = smp_processor_id();
@@ -241,7 +240,7 @@ static int toi_compress_read_page(unsigned long *index, int buf_type,
   struct cpu_context *ctx = &per_cpu(contexts, cpu);
 
   if (!ctx->transform)
-    return next_driver->read_page(index, TOI_PAGE, buffer_page,
+    return next_driver->read_page(index, buf_flags, buffer_page,
         buf_size);
 
   /*
@@ -249,7 +248,7 @@ static int toi_compress_read_page(unsigned long *index, int buf_type,
    * data that hasn't been read yet.
    */
 
-  ret = next_driver->read_page(index, TOI_VIRT, ctx->page_buffer, &len);
+  ret = next_driver->read_page(index, buf_flags, ctx->page_buffer, &len);
 
   buffer_start = TOI_MAP(buffer_page);
 

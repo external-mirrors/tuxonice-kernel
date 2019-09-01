@@ -1112,11 +1112,11 @@ static int toi_rw_buffer(int writing, char *buffer, int buffer_size,
  * Read a (possibly compressed) page from the image, into buffer_page,
  * returning its pfn and the buffer size.
  **/
-static int toi_bio_read_page(unsigned long *pfn, int buf_type,
+static int toi_bio_read_page(unsigned long *pfn, unsigned int *buf_flags,
     void *buffer_page, unsigned int *buf_size)
 {
-  int result = 0;
-  int this_idx;
+  int result = 0, this_idx;
+  unsigned int buf_size_and_flags;
   char *buffer_virt = TOI_MAP(buffer_page);
 
   throttle_if_needed(0);
@@ -1147,8 +1147,15 @@ static int toi_bio_read_page(unsigned long *pfn, int buf_type,
    */
   if (toi_rw_buffer(READ, (char *) &this_idx, sizeof(int), 0) ||
       toi_rw_buffer(READ, (char *) pfn, sizeof(unsigned long), 0) ||
-      toi_rw_buffer(READ, (char *) buf_size, sizeof(int), 0) ||
-      toi_rw_buffer(READ, buffer_virt, *buf_size, 0)) {
+      toi_rw_buffer(READ, (char *) &buf_size_and_flags, sizeof(int), 0)) {
+    result = -ENODATA;
+    goto out_unlock;
+  }
+
+  *buf_flags = buf_size_and_flags >> PAGE_SHIFT;
+  *buf_size = buf_size_and_flags & PAGE_MASK;
+
+  if (toi_rw_buffer(READ, buffer_virt, *buf_size, 0)) {
     result = -ENODATA;
     goto out_unlock;
   }
@@ -1181,11 +1188,12 @@ out:
  * Write a (possibly compressed) page to the image from the buffer, together
  * with it's index and buffer size.
  **/
-static int toi_bio_write_page(unsigned long pfn, int buf_type,
-    void *buffer_page, unsigned int buf_size)
+static int toi_bio_write_page(unsigned long pfn, unsigned int *buf_flags,
+    void *buffer_page, unsigned int *buf_size)
 {
   char *buffer_virt;
   int result = 0, result2 = 0;
+  unsigned int buf_size_and_flags = *buf_size | (*buf_flags << PAGE_SHIFT);
 
   if (unlikely(test_action_state(TOI_TEST_FILTER_SPEED)))
     return 0;
@@ -1209,8 +1217,8 @@ static int toi_bio_write_page(unsigned long pfn, int buf_type,
    */
   if (toi_rw_buffer(WRITE, (char *) &page_idx, sizeof(int), 0) ||
       toi_rw_buffer(WRITE, (char *) &pfn, sizeof(unsigned long), 0) ||
-      toi_rw_buffer(WRITE, (char *) &buf_size, sizeof(int), 0) ||
-      toi_rw_buffer(WRITE, buffer_virt, buf_size, 0)) {
+      toi_rw_buffer(WRITE, (char *) &buf_size_and_flags, sizeof(int), 0) ||
+      toi_rw_buffer(WRITE, buffer_virt, *buf_size, 0)) {
     printk(KERN_DEBUG "toi_rw_buffer returned non-zero to "
         "toi_bio_write_page.\n");
     result = -EIO;

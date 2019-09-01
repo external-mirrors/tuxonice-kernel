@@ -409,6 +409,7 @@ static int write_next_page(unsigned long *data_pfn, int *my_io_index,
   struct page *page;
   char **my_checksum_locn = raw_cpu_ptr(&checksum_locn);
   int result = 0, was_present;
+  unsigned int buf_flags = 0, buf_size = PAGE_SIZE;
 
   *data_pfn = memory_bm_next_pfn(io_map, 0);
 
@@ -448,8 +449,7 @@ static int write_next_page(unsigned long *data_pfn, int *my_io_index,
   if (io_pageset == 2 && tuxonice_calc_checksum(page, *my_checksum_locn))
     return 1;
 
-  result = first_filter->write_page(*write_pfn, TOI_PAGE, page,
-      PAGE_SIZE);
+  result = first_filter->write_page(*write_pfn, &buf_flags, page, &buf_size);
 
   if (!was_present)
     kernel_map_pages(page, 1, 0);
@@ -473,7 +473,7 @@ static int write_next_page(unsigned long *data_pfn, int *my_io_index,
 static int read_next_page(int *my_io_index, unsigned long *write_pfn,
     struct page *buffer)
 {
-  unsigned int buf_size = PAGE_SIZE;
+  unsigned int buf_size = PAGE_SIZE, buf_flags = 0;
   unsigned long left = atomic_read(&io_count);
 
   if (!left)
@@ -505,7 +505,7 @@ static int read_next_page(int *my_io_index, unsigned long *write_pfn,
    * See toi_bio_read_page in tuxonice_bio.c:
    * read the next page in the image.
    */
-  return first_filter->read_page(write_pfn, TOI_PAGE, buffer, &buf_size);
+  return first_filter->read_page(write_pfn, &buf_flags, buffer, &buf_size);
 }
 
 static void use_read_page(unsigned long write_pfn, struct page *buffer)
