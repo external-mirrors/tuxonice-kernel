@@ -1117,7 +1117,7 @@ static int toi_bio_read_page(unsigned long *pfn, int buf_type,
 {
   int result = 0;
   int this_idx;
-  char *buffer_virt = TOI_MAP(buf_type, buffer_page);
+  char *buffer_virt = TOI_MAP(buffer_page);
 
   throttle_if_needed(0);
 
@@ -1168,7 +1168,7 @@ static int toi_bio_read_page(unsigned long *pfn, int buf_type,
 out_unlock:
   my_mutex_unlock(0, &toi_bio_page_split_mutex);
 out:
-  TOI_UNMAP(buf_type, buffer_page);
+  TOI_UNMAP(buffer_page);
   return result;
 }
 
@@ -1199,7 +1199,7 @@ static int toi_bio_write_page(unsigned long pfn, int buf_type,
     return 0;
   }
 
-  buffer_virt = TOI_MAP(buf_type, buffer_page);
+  buffer_virt = TOI_MAP(buffer_page);
   page_idx++;
 
   /*
@@ -1216,7 +1216,7 @@ static int toi_bio_write_page(unsigned long pfn, int buf_type,
     result = -EIO;
   }
 
-  TOI_UNMAP(buf_type, buffer_page);
+  TOI_UNMAP(buffer_page);
   my_mutex_unlock(1, &toi_bio_page_split_mutex);
 
   if (current == toi_queue_flusher)

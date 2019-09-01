@@ -47,12 +47,10 @@ enum {
   TOI_PAGE,
 };
 
-#define TOI_MAP(type, addr) \
-  (type == TOI_PAGE ? kmap(addr) : addr)
+#define TOI_MAP(addr) kmap(addr)
 
-#define TOI_UNMAP(type, addr) \
+#define TOI_UNMAP(addr) \
   do { \
-    if (type == TOI_PAGE) \
     kunmap(addr); \
   } while(0)
 

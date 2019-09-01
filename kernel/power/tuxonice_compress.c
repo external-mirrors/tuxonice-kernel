@@ -188,14 +188,14 @@ static int toi_compress_write_page(unsigned long index, int buf_type,
 
   if (ctx->transform) {
 
-    ctx->buffer_start = TOI_MAP(buf_type, buffer_page);
+    ctx->buffer_start = TOI_MAP(buffer_page);
     ctx->len = OUT_BUF_SIZE;
 
     ret = crypto_comp_compress(ctx->transform,
         ctx->buffer_start, buf_size,
         ctx->output_buffer, &ctx->len);
 
-    TOI_UNMAP(buf_type, buffer_page);
+    TOI_UNMAP(buffer_page);
 
     toi_message(TOI_COMPRESS, TOI_VERBOSE, 0,
         "CPU %d, index %lu: %d bytes",
@@ -251,7 +251,7 @@ static int toi_compress_read_page(unsigned long *index, int buf_type,
 
   ret = next_driver->read_page(index, TOI_VIRT, ctx->page_buffer, &len);
 
-  buffer_start = kmap(buffer_page);
+  buffer_start = TOI_MAP(buffer_page);
 
   /* Error or uncompressed data */
   if (ret || len == PAGE_SIZE) {
@@ -281,7 +281,7 @@ static int toi_compress_read_page(unsigned long *index, int buf_type,
     *buf_size = outlen;
   }
 out:
-  TOI_UNMAP(buf_type, buffer_page);
+  TOI_UNMAP(buffer_page);
   return ret;
 }
 
