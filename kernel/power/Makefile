@@ -16,6 +16,7 @@ tuxonice_core-y += tuxonice_sysfs.o tuxonice_highlevel.o \
 		tuxonice_power_off.o tuxonice_atomic_copy.o
 
 tuxonice_core-$(CONFIG_TOI_CHECKSUM)	+= tuxonice_checksum.o
+tuxonice_core-$(CONFIG_TOI_DEDUP)	+= tuxonice_dedup.o
 
 tuxonice_core-$(CONFIG_NET)	+= tuxonice_storage.o tuxonice_netlink.o
 

@@ -322,7 +322,7 @@ static int rw_cleanup_modules(int rw)
   return result;
 }
 
-static struct page *copy_page_from_orig_page(struct page *orig_page, int is_high)
+struct pbe *pbe_from_orig_page(struct page *orig_page, int is_high)
 {
   int index, min, max;
   struct page *high_page = NULL,
@@ -373,13 +373,12 @@ static struct page *copy_page_from_orig_page(struct page *orig_page, int is_high
       max = index;
     else if (this[index].orig_address == compare) {
       if (is_high) {
-        struct page *page = this[index].address;
         *my_last_high_page = high_page;
         kunmap(high_page);
-        return page;
+        return &this[index];
       }
       *my_last_low_page = this;
-      return virt_to_page(this[index].address);
+      return &this[index];
     } else
       min = index;
     index = ((max + min) / 2);
@@ -394,19 +393,32 @@ static struct page *copy_page_from_orig_page(struct page *orig_page, int is_high
   return NULL;
 }
 
+static struct page *copy_page_from_orig_page(struct page *orig_page, int is_high)
+{
+        struct pbe *pbe = pbe_from_orig_page(orig_page, is_high);
+
+        if (!pbe) {
+                return NULL;
+        }
+
+        return is_high ? pbe->address : virt_to_page(pbe->address);
+}
+
 /**
  * write_next_page - write the next page in a pageset
  * @data_pfn: The pfn where the next data to write is located.
  * @my_io_index: The index of the page in the pageset.
  * @write_pfn: The pfn number to write in the image (where the data belongs).
+ * @buffer: The scratch page to which the data will be copied before it's sent.
  *
  * Get the pfn of the next page to write, map the page if necessary and do the
  * write.
  **/
 static int write_next_page(unsigned long *data_pfn, int *my_io_index,
-    unsigned long *write_pfn)
+    unsigned long *write_pfn, void *scratch_page)
 {
   struct page *page;
+  void *addr;
   char **my_checksum_locn = raw_cpu_ptr(&checksum_locn);
   int result = 0, was_present;
   unsigned int buf_flags = 0, buf_size = PAGE_SIZE;
@@ -449,7 +461,11 @@ static int write_next_page(unsigned long *data_pfn, int *my_io_index,
   if (io_pageset == 2 && tuxonice_calc_checksum(page, *my_checksum_locn))
     return 1;
 
-  result = first_filter->write_page(*write_pfn, &buf_flags, page, &buf_size);
+  addr = TOI_MAP(page);
+
+  result = first_filter->write_page(*write_pfn, &buf_flags, addr, &buf_size);
+
+  TOI_UNMAP(page);
 
   if (!was_present)
     kernel_map_pages(page, 1, 0);
@@ -461,6 +477,7 @@ static int write_next_page(unsigned long *data_pfn, int *my_io_index,
  * read_next_page - read the next page in a pageset
  * @my_io_index: The index of the page in the pageset.
  * @write_pfn: The pfn in which the data belongs.
+ * @bytes_read: The number of bytes read.
  *
  * Read a page of the image into our buffer. It can happen (here and in the
  * write routine) that threads don't get run until after other CPUs have done
@@ -471,10 +488,12 @@ static int write_next_page(unsigned long *data_pfn, int *my_io_index,
  **/
 
 static int read_next_page(int *my_io_index, unsigned long *write_pfn,
-    struct page *buffer)
+    struct page *buffer, unsigned int *buf_size)
 {
-  unsigned int buf_size = PAGE_SIZE, buf_flags = 0;
+  unsigned int buf_flags = 0;
   unsigned long left = atomic_read(&io_count);
+  void * addr;
+  int result;
 
   if (!left)
     return -ENODATA;
@@ -505,7 +524,10 @@ static int read_next_page(int *my_io_index, unsigned long *write_pfn,
    * See toi_bio_read_page in tuxonice_bio.c:
    * read the next page in the image.
    */
-  return first_filter->read_page(write_pfn, &buf_flags, buffer, &buf_size);
+  addr = TOI_MAP(buffer);
+  result = first_filter->read_page(write_pfn, &buf_flags, addr, buf_size);
+  TOI_UNMAP(buffer);
+  return result;
 }
 
 static void use_read_page(unsigned long write_pfn, struct page *buffer)
@@ -591,7 +613,9 @@ static int worker_rw_loop(void *data)
                 jif_index = 1, start_time = jiffies, thread_num = 0;
   int result = 0, my_io_index = 0, last_worker;
   struct page *buffer = toi_alloc_page(28, TOI_ATOMIC_GFP);
+  void *buffer_addr = 0;
   cpumask_var_t orig_mask;
+  unsigned int buf_size;
 
   if (!alloc_cpumask_var(&orig_mask, GFP_KERNEL)) {
     printk(KERN_EMERG "Failed to allocate cpumask for TuxOnIce I/O thread %ld.\n", (unsigned long) data);
@@ -602,6 +626,10 @@ static int worker_rw_loop(void *data)
   cpumask_copy(orig_mask, &current->cpus_allowed);
 
   current->flags |= PF_NOFREEZE;
+
+  if (io_write) {
+    buffer_addr = kmap(buffer);
+  }
 
 top:
   if (io_write) {
@@ -630,10 +658,10 @@ top:
      */
     if (io_write)
       result = write_next_page(&data_pfn, &my_io_index,
-          &write_pfn);
+          &write_pfn, buffer_addr);
     else /* Reading */
       result = read_next_page(&my_io_index, &write_pfn,
-          buffer);
+          buffer, &buf_size);
 
     if (result) {
       /* Nothing to do? */
@@ -668,9 +696,12 @@ top:
      * and unwanted pages while rereading ps2 when aborting.
      */
     if (!io_write) {
-      if (!PageResave(pfn_to_page(write_pfn)))
-        use_read_page(write_pfn, buffer);
-      else {
+      if (!PageResave(pfn_to_page(write_pfn))) {
+        // Page might have been a duplicate.
+        if (buf_size) {
+          use_read_page(write_pfn, buffer);
+        }
+      } else {
         toi_message(TOI_IO, TOI_VERBOSE, 0,
             "Resaved %ld.", write_pfn);
         memory_bm_clear_bit(io_map, smp_processor_id(), write_pfn);
@@ -731,6 +762,9 @@ top:
 
 out:
   toi_message(TOI_IO, TOI_LOW, 0, "Thread %d exiting.", thread_num);
+  if (io_write) {
+    kunmap(buffer);
+  }
   toi__free_page(28, buffer);
   free_cpumask_var(orig_mask);
 

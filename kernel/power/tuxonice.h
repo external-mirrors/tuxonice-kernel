@@ -36,6 +36,8 @@ struct toi_boot_kernel_data {
   unsigned long incremental_bytes_out;
   unsigned long compress_bytes_in;
   unsigned long compress_bytes_out;
+  unsigned long dedup_bytes_in;
+  unsigned long dedup_bytes_out;
   unsigned long pruned_pages;
 };
 

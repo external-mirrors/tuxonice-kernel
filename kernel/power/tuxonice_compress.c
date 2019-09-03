@@ -182,42 +182,38 @@ static int toi_compress_write_page(unsigned long index, unsigned int *buf_flags,
 {
   int ret = 0, cpu = smp_processor_id();
   struct cpu_context *ctx = &per_cpu(contexts, cpu);
-  u8* output_buffer = buffer_page;
-  int output_len = *buf_size;
+  unsigned int received = *buf_size;
 
   if (ctx->transform) {
 
-    ctx->buffer_start = TOI_MAP(buffer_page);
+    ctx->buffer_start = buffer_page;
     ctx->len = OUT_BUF_SIZE;
 
     ret = crypto_comp_compress(ctx->transform,
         ctx->buffer_start, *buf_size,
         ctx->output_buffer, &ctx->len);
 
-    TOI_UNMAP(buffer_page);
-
     toi_message(TOI_COMPRESS, TOI_VERBOSE, 0,
         "CPU %d, index %lu: %d bytes",
         cpu, index, ctx->len);
 
     if (!ret && ctx->len < *buf_size) { /* some compression */
-      output_buffer = ctx->output_buffer;
-      output_len = ctx->len;
+      memcpy(ctx->buffer_start, ctx->output_buffer, ctx->len);
+      *buf_size = ctx->len;
       *buf_flags |= TOI_BUF_COMPRESS;
     }
-
   }
 
   mutex_lock(&stats_lock);
 
-  toi_compress_bytes_in += *buf_size;
-  toi_compress_bytes_out += output_len;
+  toi_compress_bytes_in += received;
+  toi_compress_bytes_out += *buf_size;
 
   mutex_unlock(&stats_lock);
 
   if (!ret)
     ret = next_driver->write_page(index, buf_flags,
-        output_buffer, &output_len);
+        buffer_page, buf_size);
 
   return ret;
 }
@@ -234,9 +230,7 @@ static int toi_compress_read_page(unsigned long *index, unsigned int *buf_flags,
     void *buffer_page, unsigned int *buf_size)
 {
   int ret, cpu = smp_processor_id();
-  unsigned int len;
   unsigned int outlen = PAGE_SIZE;
-  char *buffer_start;
   struct cpu_context *ctx = &per_cpu(contexts, cpu);
 
   if (!ctx->transform)
@@ -248,24 +242,22 @@ static int toi_compress_read_page(unsigned long *index, unsigned int *buf_flags,
    * data that hasn't been read yet.
    */
 
-  ret = next_driver->read_page(index, buf_flags, ctx->page_buffer, &len);
-
-  buffer_start = TOI_MAP(buffer_page);
+  ret = next_driver->read_page(index, buf_flags, ctx->page_buffer, buf_size);
 
   /* Error or uncompressed data */
-  if (ret || len == PAGE_SIZE) {
-    memcpy(buffer_start, ctx->page_buffer, len);
+  if (ret || *buf_size == PAGE_SIZE) {
+    memcpy(buffer_page, ctx->page_buffer, *buf_size);
     goto out;
   }
 
   ret = crypto_comp_decompress(
       ctx->transform,
-      ctx->page_buffer,
-      len, buffer_start, &outlen);
+      ctx->page_buffer, *buf_size,
+      buffer_page, &outlen);
 
   toi_message(TOI_COMPRESS, TOI_VERBOSE, 0,
       "CPU %d, index %lu: %d=>%d (%d).",
-      cpu, *index, len, outlen, ret);
+      cpu, *index, *buf_size, outlen, ret);
 
   if (ret)
     abort_hibernate(TOI_FAILED_IO,
@@ -280,7 +272,6 @@ static int toi_compress_read_page(unsigned long *index, unsigned int *buf_flags,
     *buf_size = outlen;
   }
 out:
-  TOI_UNMAP(buffer_page);
   return ret;
 }
 

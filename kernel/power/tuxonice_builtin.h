@@ -7,6 +7,7 @@
 
 extern struct toi_core_fns *toi_core_fns;
 extern unsigned long toi_compress_bytes_in, toi_compress_bytes_out;
+extern unsigned long toi_dedup_bytes_in, toi_dedup_bytes_out;
 extern unsigned int nr_hibernates;
 
 extern __nosavedata struct pbe *restore_highmem_pblist;

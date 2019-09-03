@@ -171,6 +171,21 @@ menuconfig TOI_CORE
 	comment "No compression support available without Cryptoapi support."
 		depends on TOI_CORE && !CRYPTO
 
+	config TOI_DEDUP
+		bool "Deduplication support"
+		depends on TOI_CORE
+		default y
+		---help---
+		  This option adds support for reducing the image size by
+                  building a hash table of page contents as the image is being
+                  written, and avoiding writing a page's content if it matches
+                  another page already stored.
+
+		  You probably want this, so say Y here.
+
+	comment "No compression support available without Cryptoapi support."
+		depends on TOI_CORE && !CRYPTO
+
 	config TOI_USERUI
 		bool "Userspace User Interface support"
 		depends on TOI_CORE && NET && (VT || SERIAL_CONSOLE)

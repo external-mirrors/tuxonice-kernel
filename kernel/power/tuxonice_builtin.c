@@ -212,6 +212,9 @@ int toi_translate_err_default = TOI_CONTINUE_REQ;
 unsigned long toi_compress_bytes_in;
 unsigned long toi_compress_bytes_out;
 
+unsigned long toi_dedup_bytes_in;
+unsigned long toi_dedup_bytes_out;
+
 unsigned long toi_state = ((1 << TOI_BOOT_TIME) |
     (1 << TOI_IGNORE_LOGLEVEL) |
     (1 << TOI_IO_STOPPED));
