@@ -90,7 +90,7 @@ static int add_blocks_to_extent_chain(struct toi_bdev_info *chain,
 {
   if (test_action_state(TOI_TEST_BIO))
     toi_message(TOI_IO, TOI_VERBOSE, 0, "Adding extent %lu-%lu to "
-        "chain %p.", start << chain->bmap_shift,
+        "chain %px.", start << chain->bmap_shift,
         end << chain->bmap_shift, chain);
 
   return toi_add_to_extent_chain(&chain->blocks, start, end);
@@ -202,7 +202,7 @@ static void toi_swap_free_storage(struct toi_bdev_info *chain)
   struct hibernate_extent *extentpointer;
   unsigned long extentvalue;
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "Freeing storage for chain %p.",
+  toi_message(TOI_IO, TOI_VERBOSE, 0, "Freeing storage for chain %px.",
       chain);
 
   swap_allocated -= chain->allocations.size;

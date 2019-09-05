@@ -388,7 +388,7 @@ struct pbe *pbe_from_orig_page(struct page *orig_page, int is_high)
     kunmap(high_page);
 
   abort_hibernate(TOI_FAILED_IO, "Failed to get destination page for"
-      " orig page %p. This[min].orig_address=%p.\n", orig_page,
+      " orig page %px. This[min].orig_address=%px.\n", orig_page,
       this[index].orig_address);
   return NULL;
 }

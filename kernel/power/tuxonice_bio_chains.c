@@ -200,7 +200,7 @@ void toi_extent_state_goto_start(void)
 
   while (this) {
     toi_message(TOI_BIO, TOI_VERBOSE, 0,
-        "Setting current extent to %p.", this->blocks.first);
+        "Setting current extent to %px.", this->blocks.first);
     this->blocks.current_extent = this->blocks.first;
     if (this->blocks.current_extent) {
       toi_message(TOI_BIO, TOI_VERBOSE, 0,
@@ -213,7 +213,7 @@ void toi_extent_state_goto_start(void)
     this = this->next;
   }
 
-  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Setting current chain to %p.",
+  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Setting current chain to %px.",
       prio_chain_head);
   toi_writer_posn.current_chain = prio_chain_head;
   toi_message(TOI_BIO, TOI_VERBOSE, 0, "Leaving extent state goto start.");
@@ -247,7 +247,7 @@ void toi_extent_state_save(int slot)
 
   while (cur_chain) {
     i++;
-    toi_message(TOI_BIO, TOI_VERBOSE, 0, "Saving chain %d (%p) "
+    toi_message(TOI_BIO, TOI_VERBOSE, 0, "Saving chain %d (%px) "
         "state, slot %d.", i, cur_chain, slot);
 
     chain_state = &cur_chain->saved_state[slot];
@@ -309,7 +309,7 @@ void toi_extent_state_restore(int slot)
     int posn;
     int j;
     i++;
-    toi_message(TOI_BIO, TOI_VERBOSE, 0, "Restoring chain %d (%p) "
+    toi_message(TOI_BIO, TOI_VERBOSE, 0, "Restoring chain %d (%px) "
         "state, slot %d.", i, cur_chain, slot);
 
     chain_state = &cur_chain->saved_state[slot];
@@ -329,7 +329,7 @@ void toi_extent_state_restore(int slot)
       if (i == toi_writer_posn.saved_chain_number[j]) {
         toi_writer_posn.saved_chain_ptr[j] = cur_chain;
         toi_message(TOI_BIO, TOI_VERBOSE, 0,
-            "Found saved chain ptr %d (%p) (offset"
+            "Found saved chain ptr %d (%px) (offset"
             " %d).", j, cur_chain,
             cur_chain->saved_state[j].offset);
       }
@@ -508,7 +508,7 @@ int toi_serialise_extent_chains(void)
 
 int toi_register_storage_chain(struct toi_bdev_info *new)
 {
-  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Inserting chain %p into list.",
+  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Inserting chain %px into list.",
       new);
   toi_insert_chain_in_prio_list(new);
   return 0;
@@ -516,7 +516,7 @@ int toi_register_storage_chain(struct toi_bdev_info *new)
 
 static void free_bdev_info(struct toi_bdev_info *chain)
 {
-  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Free chain %p.", chain);
+  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Free chain %px.", chain);
 
   toi_message(TOI_BIO, TOI_VERBOSE, 0, " - Block extents.");
   toi_put_extent_chain(&chain->blocks);
@@ -1046,11 +1046,11 @@ int toi_bio_allocate_storage(unsigned long request)
       struct toi_bio_allocator_ops *ops =
         chain->allocator->bio_allocator_ops;
       toi_message(TOI_BIO, TOI_VERBOSE, 0,
-          " Asking for %lu pages from chain %p.",
+          " Asking for %lu pages from chain %px.",
           portion, chain);
       got = ops->allocate_storage(chain, portion);
       toi_message(TOI_BIO, TOI_VERBOSE, 0,
-          " Got %lu pages from allocator %p.",
+          " Got %lu pages from allocator %px.",
           got, chain);
       if (!got)
         no_free++;

@@ -141,7 +141,7 @@ static void open_file(char *format, char *arg, struct file **var, int mode,
     sprintf(buf, format, arg);
     *var = filp_open(buf, mode, 0);
     if (IS_ERR(*var) || !*var) {
-      printk(KERN_INFO "Failed to open %s file '%s' (%p).\n",
+      printk(KERN_INFO "Failed to open %s file '%s' (%px).\n",
           desc, buf, *var);
       *var = NULL;
     }

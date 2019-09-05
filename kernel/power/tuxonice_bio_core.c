@@ -192,7 +192,7 @@ retry:
     return ERR_PTR(-EINVAL);
   }
   toi_message(TOI_BIO, TOI_VERBOSE, 0,
-      "TuxOnIce got bdev %p for dev_t %x.",
+      "TuxOnIce got bdev %px for dev_t %x.",
       bdev, device);
 
   return bdev;

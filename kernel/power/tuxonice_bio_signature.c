@@ -77,14 +77,14 @@ void forget_signature_page(void)
   if (toi_cur_sig_page) {
     toi_sig_data = NULL;
     toi_message(TOI_IO, TOI_VERBOSE, 0, "Freeing toi_cur_sig_page"
-        " (%p).", toi_cur_sig_page);
+        " (%px).", toi_cur_sig_page);
     toi_free_page(38, (unsigned long) toi_cur_sig_page);
     toi_cur_sig_page = NULL;
   }
 
   if (toi_orig_sig_page) {
     toi_message(TOI_IO, TOI_VERBOSE, 0, "Freeing toi_orig_sig_page"
-        " (%p).", toi_orig_sig_page);
+        " (%px).", toi_orig_sig_page);
     toi_free_page(38, (unsigned long) toi_orig_sig_page);
     toi_orig_sig_page = NULL;
   }
