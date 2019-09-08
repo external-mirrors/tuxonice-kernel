@@ -745,8 +745,8 @@ static void flag_image_pages(int atomic_copy)
 
   if (!atomic_copy)
     toi_message(TOI_EAT_MEMORY, TOI_MEDIUM, 0,
-        "Count data pages: Set1 (%d) + Set2 (%d) + Nosave (%ld)"
-        " + NumFree (%d) = %d.\n",
+        "Count data pages: Set1 (%ld) + Set2 (%ld) + Nosave (%ld)"
+        " + NumFree (%d) = %ld.\n",
         pagedir1.size, pagedir2.size, num_nosave,
         num_free, pagedir1.size + pagedir2.size + num_nosave + num_free);
 }
@@ -785,7 +785,7 @@ int try_allocate_extra_memory(void)
     unsigned long got = toi_allocate_extra_pagedir_memory(wanted);
     if (wanted < got) {
       toi_message(TOI_EAT_MEMORY, TOI_LOW, 1,
-          "Want %d extra pages for pageset1, got %d.\n",
+          "Want %ld extra pages for pageset1, got %ld.\n",
           wanted, got);
       return 1;
     }

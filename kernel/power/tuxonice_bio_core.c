@@ -225,7 +225,7 @@ static void do_bio_wait(int reason)
 
     toi_message(TOI_IO, TOI_MEDIUM, 1,
         "do_bio_wait: about to wait on num_in_progress_wait with %d in flight,"
-        " %d free (throttle %d).",
+        " %ld free (throttle %d).",
         atomic_read(&toi_io_in_progress),
         nr_free_buffer_pages(), free_mem_throttle);
 
@@ -236,7 +236,7 @@ static void do_bio_wait(int reason)
 
     toi_message(TOI_IO, TOI_MEDIUM, 1,
         "do_bio_wait: after wait on num_in_progress_wait have %d in flight,"
-        " %d free (throttle %d).",
+        " %ld free (throttle %d).",
         atomic_read(&toi_io_in_progress),
         nr_free_buffer_pages(), free_mem_throttle);
   }
@@ -778,8 +778,7 @@ static int toi_rw_cleanup(int writing)
   for (i = 0; i < NUM_REASONS; i++) {
     if (!atomic_read(&reasons[i]))
       continue;
-    toi_message(TOI_BIO, TOI_VERBOSE, 0,
-        "Waited for i/o due to %s %d times.\n",
+    printk("Waited for i/o due to %s %d times.\n",
         reason_name[i], atomic_read(&reasons[i]));
     atomic_set(&reasons[i], 0);
   }
@@ -1409,7 +1408,7 @@ static unsigned long toi_bio_storage_available(void)
   }
 
   toi_message(TOI_BIO, TOI_VERBOSE, 0, "Total storage available is %lu "
-      "pages (%d header pages).", sum, header_pages_reserved);
+      "pages (%ld header pages).", sum, header_pages_reserved);
 
   return sum > header_pages_reserved ?
     raw_to_real(sum - header_pages_reserved) : 0;
@@ -1547,7 +1546,7 @@ static int toi_bio_read_header_init(void)
    * If the header is not on the resume_swap_dev_t, get the resume device
    * first.
    */
-  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Header dev_t is %lx.",
+  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Header dev_t is %x.",
       toi_sig_data->header_dev_t);
   if (toi_sig_data->have_uuid) {
     struct fs_info seek;

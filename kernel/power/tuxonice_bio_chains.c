@@ -329,9 +329,8 @@ void toi_extent_state_restore(int slot)
       if (i == toi_writer_posn.saved_chain_number[j]) {
         toi_writer_posn.saved_chain_ptr[j] = cur_chain;
         toi_message(TOI_BIO, TOI_VERBOSE, 0,
-            "Found saved chain ptr %d (%px) (offset"
-            " %d).", j, cur_chain,
-            cur_chain->saved_state[j].offset);
+            "Found saved chain ptr %d (%px) (offset %ld).",
+            j, cur_chain, cur_chain->saved_state[j].offset);
       }
 
     if (posn) {
@@ -439,7 +438,7 @@ static int toi_serialise_extent_chain(struct toi_bdev_info *chain)
 
   if (test_action_state(TOI_LOGALL))
     dump_block_chains();
-  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Serialising chain (dev_t %lx).",
+  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Serialising chain (dev_t %x).",
       chain->dev_t);
   /* Device info -  dev_t, prio, bmap_shift, blocks per page, positions */
   ret = toiActiveAllocator->rw_header_chunk(WRITE, &toi_blockwriter_ops,
@@ -890,7 +889,7 @@ int toi_bio_rw_page(int writing, struct page *page,
   }
 
   toi_message(TOI_BIO, TOI_VERBOSE, 0,
-      "%s %lx:%ld",
+      "%s %x:%ld",
       writing ? "Write" : "Read",
       dev_t, offset);
 

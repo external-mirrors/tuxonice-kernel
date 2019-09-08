@@ -769,7 +769,7 @@ top:
     atomic_dec(&toi_num_other_threads);
 
 out:
-  toi_message(TOI_IO, TOI_LOW, 0, "Thread %d exiting.", thread_num);
+  toi_message(TOI_IO, TOI_LOW, 0, "Thread %ld exiting.", thread_num);
   if (io_write) {
     kunmap(buffer);
   }
@@ -810,7 +810,7 @@ int toi_start_other_threads(void)
     atomic_inc(&toi_num_other_threads);
   }
 
-  toi_message(TOI_IO, TOI_LOW, 0, "Started %d threads.", num_started);
+  toi_message(TOI_IO, TOI_LOW, 0, "Started %ld threads.", num_started);
   return num_started;
 }
 
