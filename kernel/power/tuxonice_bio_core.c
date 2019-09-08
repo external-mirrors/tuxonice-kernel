@@ -1353,7 +1353,9 @@ static int toi_bio_initialise(int starting_cycle)
   max_outstanding_writes = 0;
   max_outstanding_reads = 0;
   current_stream = 0;
-  toi_queue_flusher = current;
+
+  toi_queue_flusher = (num_online_cpus() > 1) ? current : NULL;
+
 #ifdef MEASURE_MUTEX_CONTENTION
   {
     int i, j, k;
