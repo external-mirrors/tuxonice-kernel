@@ -103,9 +103,9 @@ extern int toi_register_ui_ops(struct ui_ops *this_ui);
 #define toi_current_ui ((struct ui_ops *) (0))
 #define toi_prepare_console() do { } while (0)
 #define toi_cleanup_console() do { } while (0)
-#define abort_hibernate(result, fmt, args...) do { } while (0)
+#define abort_hibernate(result, fmt, args...) do { printk(fmt, ##args); set_abort_result(result); } while (0)
 #define toi_prepare_status(clear, fmt, args...) do { } while (0)
-#define toi_message(sn, lev, log, fmt, a...) do { } while (0)
+#define toi_message(sn, lev, log, fmt, a...) do { printk(fmt, ##a); } while (0)
 #endif
 
 #ifdef CONFIG_TOI_INTERACTIVE_DEBUGGING
