@@ -324,7 +324,7 @@ static int rw_cleanup_modules(int rw)
 
 struct pbe *pbe_from_orig_page(struct page *orig_page, int is_high)
 {
-  int index, min, max;
+  int index, min, max, iterations = 0;
   struct page *high_page = NULL,
               **my_last_high_page = raw_cpu_ptr(&last_high_page),
               **my_last_sought = raw_cpu_ptr(&last_sought);
@@ -359,8 +359,9 @@ struct pbe *pbe_from_orig_page(struct page *orig_page, int is_high)
       kunmap(high_page);
       this = kmap(next_high_page);
       high_page = next_high_page;
-    } else
+    } else {
       this = this[PBES_PER_PAGE - 1].next;
+    }
   }
 
   /* Do a binary search within the page */
@@ -379,9 +380,16 @@ struct pbe *pbe_from_orig_page(struct page *orig_page, int is_high)
       }
       *my_last_low_page = this;
       return &this[index];
-    } else
+    } else {
       min = index;
+    }
     index = ((max + min) / 2);
+
+    iterations++;
+    if (iterations > 9) {
+      // Page is being loaded directly.
+      return NULL;
+    }
   };
 
   if (is_high)
