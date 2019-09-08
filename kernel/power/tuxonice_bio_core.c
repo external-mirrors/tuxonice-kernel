@@ -53,8 +53,6 @@ unsigned long mutex_times[2][2][NR_CPUS];
 } while (0)
 #endif
 
-static int page_idx, reset_idx;
-
 static int target_outstanding_io = 1024;
 static int max_outstanding_writes, max_outstanding_reads;
 
@@ -677,14 +675,6 @@ static int toi_rw_init(int writing, int stream_number)
   else
     toi_extent_state_goto_start();
 
-  if (writing) {
-    reset_idx = 0;
-    if (!current_stream)
-      page_idx = 0;
-  } else {
-    reset_idx = 1;
-  }
-
   atomic_set(&toi_io_done, 0);
 
   if (!toi_writer_buffer && writing) {
@@ -1115,7 +1105,7 @@ static int toi_rw_buffer(int writing, char *buffer, int buffer_size,
 static int toi_bio_read_page(unsigned long *pfn, unsigned int *buf_flags,
     void *buffer_page, unsigned int *buf_size)
 {
-  int result = 0, this_idx;
+  int result = 0;
   unsigned int buf_size_and_flags;
 
   throttle_if_needed(0);
@@ -1144,8 +1134,7 @@ static int toi_bio_read_page(unsigned long *pfn, unsigned int *buf_flags,
    * We can validly find there's nothing to read in a multithreaded
    * situation.
    */
-  if (toi_rw_buffer(READ, (char *) &this_idx, sizeof(int), 0) ||
-      toi_rw_buffer(READ, (char *) pfn, sizeof(unsigned long), 0) ||
+  if (toi_rw_buffer(READ, (char *) pfn, sizeof(unsigned long), 0) ||
       toi_rw_buffer(READ, (char *) &buf_size_and_flags, sizeof(int), 0)) {
     result = -ENODATA;
     goto out_unlock;
@@ -1157,18 +1146,6 @@ static int toi_bio_read_page(unsigned long *pfn, unsigned int *buf_flags,
   if (toi_rw_buffer(READ, buffer_page, *buf_size, 0)) {
     result = -ENODATA;
     goto out_unlock;
-  }
-
-  if (reset_idx) {
-    page_idx = this_idx;
-    reset_idx = 0;
-  } else {
-    page_idx++;
-    if (!this_idx)
-      result = -ENODATA;
-    else if (page_idx != this_idx)
-      printk(KERN_ERR "Got page index %d, expected %d.\n",
-          this_idx, page_idx);
   }
 
 out_unlock:
@@ -1204,15 +1181,12 @@ static int toi_bio_write_page(unsigned long pfn, unsigned int *buf_flags,
     return 0;
   }
 
-  page_idx++;
-
   /*
    * Structure in the image:
    *        [destination pfn|page size|page data]
    * buf_size is PAGE_SIZE
    */
-  if (toi_rw_buffer(WRITE, (char *) &page_idx, sizeof(int), 0) ||
-      toi_rw_buffer(WRITE, (char *) &pfn, sizeof(unsigned long), 0) ||
+  if (toi_rw_buffer(WRITE, (char *) &pfn, sizeof(unsigned long), 0) ||
       toi_rw_buffer(WRITE, (char *) &buf_size_and_flags, sizeof(int), 0) ||
       toi_rw_buffer(WRITE, buffer_page, *buf_size, 0)) {
     printk(KERN_DEBUG "toi_rw_buffer returned non-zero to "
