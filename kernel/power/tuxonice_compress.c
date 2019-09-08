@@ -245,7 +245,7 @@ static int toi_compress_read_page(unsigned long *index, unsigned int *buf_flags,
   ret = next_driver->read_page(index, buf_flags, ctx->page_buffer, buf_size);
 
   /* Error or uncompressed data */
-  if (ret || *buf_size == PAGE_SIZE) {
+  if (ret || !((*buf_flags) & TOI_BUF_COMPRESS)) {
     memcpy(buffer_page, ctx->page_buffer, *buf_size);
     goto out;
   }
