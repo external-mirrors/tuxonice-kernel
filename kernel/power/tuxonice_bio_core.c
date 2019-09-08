@@ -813,14 +813,16 @@ static int toi_start_one_readahead(int dedicated_thread)
       oom = 1;
       set_free_mem_throttle();
       do_bio_wait(5);
+
+      if (!atomic_read(&toi_io_in_progress)) {
+        dump_stack();
+        abort_hibernate(TOI_OUT_OF_MEMORY, "Unable to allocate a buffer page but no outstanding I/O in progress.");
+        return -ENOMEM;
+      }
     }
   }
 
   result = toi_bio_rw_page(READ, virt_to_page(buffer), 0);
-
-  if (result) {
-    printk("toi_start_one_readahead: toi_bio_rw_page returned %d.\n", result);
-  }
 
   if (result == -ENOSPC)
     toi__free_page(11, virt_to_page(buffer));
@@ -830,7 +832,7 @@ static int toi_start_one_readahead(int dedicated_thread)
       toi_message(TOI_BIO, TOI_VERBOSE, 0,
           "Last readahead page submitted.");
     else
-      printk(KERN_DEBUG "toi_bio_rw_page returned %d.\n",
+      printk(KERN_EMERG "toi_start_one_readahead: toi_bio_rw_page returned %d.",
           result);
   }
   return result;
@@ -859,12 +861,10 @@ static int toi_start_new_readahead(int dedicated_thread)
       (dedicated_thread ||
        (num_submitted < target_outstanding_io &&
         atomic_read(&toi_io_in_progress) < target_outstanding_io))) {
+
     last_result = toi_start_one_readahead(dedicated_thread);
 
-    if (last_result) {
-      if (last_result == -ENOMEM || last_result == -ENOSPC)
-        return 0;
-
+    if (last_result && last_result != -ENOSPC) {
       printk(KERN_DEBUG
           "Begin read chunk returned %d.\n",
           last_result);
@@ -872,6 +872,10 @@ static int toi_start_new_readahead(int dedicated_thread)
       num_submitted++;
 
   };
+
+  if (last_result == -ENOSPC) {
+    last_result = 0;
+  }
 
   return last_result;
 }
@@ -1118,7 +1122,7 @@ static int toi_bio_read_page(unsigned long *pfn, unsigned int *buf_flags,
       !test_action_state(TOI_NO_READAHEAD)) {
     int result2 = toi_start_new_readahead(!!toi_queue_flusher);
     if (result2) {
-      printk(KERN_DEBUG "Queue flusher and "
+      printk(KERN_DEBUG
           "toi_start_one_readahead returned non-zero.\n");
       result = -EIO;
       goto out;
