@@ -40,7 +40,6 @@ static DEFINE_MUTEX(hash_lock);
 struct dedup_slot {
 	struct hlist_node link;
         unsigned long pfn;
-        int buf_size;
 };
 
 static int toi_dedup_rw_cleanup(int writing)
@@ -126,7 +125,6 @@ printk("PFN %ld's content hasn't been seen so far. But we couldn't allocate memo
         }
 
         slot->pfn = index;
-        slot->buf_size = *buf_size;
         mutex_lock(&hash_lock);
         hash_add(dedup_slots_hash, &slot->link, (unsigned long)checksum);
         mutex_unlock(&hash_lock);
