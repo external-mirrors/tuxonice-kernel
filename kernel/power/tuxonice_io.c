@@ -546,8 +546,7 @@ static void use_read_page(unsigned long write_pfn, struct page *buffer)
   int was_present, cpu = smp_processor_id();
   unsigned long idx = 0;
 
-  if (io_pageset == 1 && (!pageset1_copy_map ||
-        !memory_bm_test_bit(pageset1_copy_map, cpu, write_pfn))) {
+  if (io_pageset == 1) {
     int is_high = PageHighMem(final_page);
     copy_page = copy_page_from_orig_page(is_high ? (void *) write_pfn : final_page, is_high);
   }
@@ -708,6 +707,10 @@ top:
         // Page might have been a duplicate.
         if (buf_size) {
           use_read_page(write_pfn, buffer);
+        }
+        else {
+          // Deduplicated.
+          memory_bm_clear_bit(io_map, smp_processor_id(), write_pfn);
         }
       } else {
         toi_message(TOI_IO, TOI_VERBOSE, 0,
@@ -1752,10 +1755,10 @@ static int __read_pageset1(void)
   memcpy((char *) &pagedir1,
       (char *) &toi_header->pagedir, sizeof(pagedir1));
   toi_result = toi_header->param0;
+  toi_bkd.toi_action =
+    (toi_header->param1 & ~toi_bootflags_mask) |
+    (toi_bkd.toi_action & toi_bootflags_mask);
   if (!toi_bkd.toi_debug_state) {
-    toi_bkd.toi_action =
-      (toi_header->param1 & ~toi_bootflags_mask) |
-      (toi_bkd.toi_action & toi_bootflags_mask);
     toi_bkd.toi_debug_state = toi_header->param2;
     toi_bkd.toi_default_console_level = toi_header->param3;
   }

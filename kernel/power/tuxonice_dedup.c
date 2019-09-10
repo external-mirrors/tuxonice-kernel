@@ -101,26 +101,22 @@ static int toi_dedup_is_dup(unsigned long index, void *buffer_page,
 {
 	struct dedup_slot *slot;
         unsigned long checksum = xxhash(buffer_page, *buf_size, 0);
-printk("Checksum for page %ld is %lx.", index, checksum);
 
 	hash_for_each_possible(dedup_slots_hash, slot, link, checksum) {
                 struct page *page = pfn_to_page(slot->pfn);
                 char *addr = kmap(page);
                 int result;
-printk("Comparing PFN %ld with PFN %ld.", index, slot->pfn);
                 result = memcmp(addr, buffer_page, PAGE_SIZE);
 
                 kunmap(page);
                 if (!result) {
                         *dedup_pfn = slot->pfn;
-printk("PFN %ld has the same content as %ld.", index, slot->pfn);
 			return true;
                 }
         }
 
         slot = alloc_dedup_slot();
         if (!slot) {
-printk("PFN %ld's content hasn't been seen so far. But we couldn't allocate memory for another slot",  index);
           return false;
         }
 
@@ -128,8 +124,6 @@ printk("PFN %ld's content hasn't been seen so far. But we couldn't allocate memo
         mutex_lock(&hash_lock);
         hash_add(dedup_slots_hash, &slot->link, (unsigned long)checksum);
         mutex_unlock(&hash_lock);
-
-printk("PFN %ld's content hasn't been seen so far.",  slot->pfn);
 
         kunmap(pfn_to_page(index));
 
@@ -152,15 +146,14 @@ printk("PFN %ld's content hasn't been seen so far.",  slot->pfn);
 static int toi_dedup_write_page(unsigned long index, unsigned int *buf_flags,
     void *buffer_page, unsigned int *buf_size)
 {
-  int ret = 0, written = PAGE_SIZE, size = sizeof(unsigned long);
+  int ret = 0, input = *buf_size, written = PAGE_SIZE, size = sizeof(unsigned long);
   unsigned long dedup_pfn;
 
   if (toi_dedup_is_dup(index, buffer_page, buf_size, &dedup_pfn)) {
     // Write a duplicate record.
     *buf_flags |= TOI_BUF_DEDUP;
-    printk(KERN_EMERG "PFN %lu is a copy of %lu.", index, dedup_pfn);
-    ret = next_driver->write_page(index, buf_flags, &dedup_pfn, &size);
     written = size;
+    ret = next_driver->write_page(index, buf_flags, &dedup_pfn, &size);
   }
   else {
     // Write the original contents.
@@ -169,7 +162,7 @@ static int toi_dedup_write_page(unsigned long index, unsigned int *buf_flags,
 
   mutex_lock(&stats_lock);
 
-  toi_dedup_bytes_in += *buf_size;
+  toi_dedup_bytes_in += input;
   toi_dedup_bytes_out += written;
 
   mutex_unlock(&stats_lock);
@@ -197,7 +190,6 @@ static int toi_dedup_read_page(unsigned long *index, unsigned int *buf_flags,
   struct pbe *read_pbe, *my_pbe;
 
   if (ret || !((*buf_flags) & TOI_BUF_DEDUP)) {
-    printk(KERN_EMERG "PFN %lu wasn't deduped.", *index);
     return ret;
   }
 
@@ -218,7 +210,6 @@ static int toi_dedup_read_page(unsigned long *index, unsigned int *buf_flags,
   (*buf_flags) &= ~TOI_BUF_DEDUP;
 
   *buf_size = 0;
-  printk(KERN_EMERG "PFN %lu is a copy of %lu.", *index, duped_pfn);
   return ret;
 }
 
@@ -238,7 +229,7 @@ static int toi_dedup_print_debug_stats(char *buffer, int size)
   int len = 0;
 
   /* Output the savings achieved. */
-  len+= scnprintf(buffer+len, size - len, "Dedup.");
+  len+= scnprintf(buffer+len, size - len, "- Dedup.");
 
   if (pages_in)
     len += scnprintf(buffer+len, size - len, "  Dedup reduced "
