@@ -183,8 +183,9 @@ static int toi_compress_write_page(unsigned long index, unsigned int *buf_flags,
   int ret = 0, cpu = smp_processor_id();
   struct cpu_context *ctx = &per_cpu(contexts, cpu);
   unsigned int received = *buf_size;
+  void *output_buffer = buffer_page;
 
-  if (ctx->transform) {
+  if (ctx->transform && (*buf_size > 32)) {
 
     ctx->buffer_start = buffer_page;
     ctx->len = OUT_BUF_SIZE;
@@ -198,7 +199,7 @@ static int toi_compress_write_page(unsigned long index, unsigned int *buf_flags,
         cpu, index, ctx->len);
 
     if (!ret && ctx->len < *buf_size) { /* some compression */
-      memcpy(ctx->buffer_start, ctx->output_buffer, ctx->len);
+      output_buffer = ctx->output_buffer;
       *buf_size = ctx->len;
       *buf_flags |= TOI_BUF_COMPRESS;
     }
@@ -213,7 +214,7 @@ static int toi_compress_write_page(unsigned long index, unsigned int *buf_flags,
 
   if (!ret)
     ret = next_driver->write_page(index, buf_flags,
-        buffer_page, buf_size);
+        output_buffer, buf_size);
 
   return ret;
 }
