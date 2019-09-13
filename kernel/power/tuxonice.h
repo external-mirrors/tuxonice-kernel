@@ -150,6 +150,7 @@ enum {
   TOI_PAGEDIR,
   TOI_COMPRESS,
   TOI_BIO,
+  TOI_STORAGE,
 };
 
 #define set_debug_state(bit) (test_and_set_bit(bit, &toi_bkd.toi_debug_state))

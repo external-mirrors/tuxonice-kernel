@@ -99,7 +99,7 @@ static unsigned long get_usable_pages(struct toi_bdev_info *dev_info)
       break;
     case S_IFBLK: /* Block device */
       if (!bdev->bd_disk) {
-        toi_message(TOI_IO, TOI_VERBOSE, 0,
+        toi_message(TOI_STORAGE, TOI_VERBOSE, 0,
             "bdev->bd_disk null.");
         return 0;
       }
@@ -119,15 +119,15 @@ static int toi_file_register_storage(void)
   int result = 0;
   struct fs_info *fs_info;
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "toi_file_register_storage.");
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "toi_file_register_storage.");
   if (!strlen(toi_file_target)) {
-    toi_message(TOI_IO, TOI_VERBOSE, 0, "Register file storage: "
+    toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "Register file storage: "
         "No target filename set.");
     return 0;
   }
 
   target_file = filp_open(toi_file_target, O_RDONLY|O_LARGEFILE, 0);
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "filp_open %s returned %px.",
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "filp_open %s returned %px.",
       toi_file_target, target_file);
 
   if (IS_ERR(target_file) || !target_file) {
@@ -160,7 +160,7 @@ static int toi_file_register_storage(void)
   } else
     target_inode = target_file->f_mapping->host;
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "Succeeded in opening the target.");
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "Succeeded in opening the target.");
   if (S_ISLNK(target_inode->i_mode) || S_ISDIR(target_inode->i_mode) ||
       S_ISSOCK(target_inode->i_mode) || S_ISFIFO(target_inode->i_mode)) {
     printk(KERN_INFO "File support works with regular files,"
@@ -216,7 +216,7 @@ static int toi_file_register_storage(void)
     (1 << (PAGE_SHIFT - target_inode->i_blkbits));
   sprintf(devinfo->name, "file %s", toi_file_target);
   file_chain = devinfo;
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "Dev_t is %x. Prio is %d. Bmap "
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "Dev_t is %x. Prio is %d. Bmap "
       "shift is %d. Blocks per page %d.",
       devinfo->dev_t, devinfo->prio, devinfo->bmap_shift,
       devinfo->blocks_per_page);
@@ -224,7 +224,7 @@ static int toi_file_register_storage(void)
   /* Keep one aside for the signature */
   pages_available = get_usable_pages(devinfo) - 1;
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "Registering file storage, %lu "
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "Registering file storage, %lu "
       "pages.", pages_available);
 
   toi_bio_ops.register_storage(devinfo);
@@ -242,7 +242,7 @@ static int toi_file_allocate_storage(struct toi_bdev_info *chain,
   unsigned long available = pages_available - pages_allocated;
   unsigned long to_add = min(available, request);
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "Pages available is %lu. Allocated "
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "Pages available is %lu. Allocated "
       "is %lu. Allocating %lu pages from file.",
       pages_available, pages_allocated, to_add);
   pages_allocated += to_add;
@@ -261,7 +261,7 @@ static int toi_file_allocate_storage(struct toi_bdev_info *chain,
 static int __populate_block_list(struct toi_bdev_info *chain, int min, int max)
 {
   if (test_action_state(TOI_TEST_BIO))
-    toi_message(TOI_IO, TOI_VERBOSE, 0, "Adding extent %d-%d.",
+    toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "Adding extent %d-%d.",
         min << chain->bmap_shift,
         ((max + 1) << chain->bmap_shift) - 1);
 
@@ -273,7 +273,7 @@ static int get_main_pool_phys_params(struct toi_bdev_info *chain)
   int i, extent_min = -1, extent_max = -1, result = 0, have_sig_page = 0;
   unsigned long pages_mapped = 0;
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "Getting file allocator blocks.");
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "Getting file allocator blocks.");
 
   if (chain->blocks.first)
     toi_put_extent_chain(&chain->blocks);

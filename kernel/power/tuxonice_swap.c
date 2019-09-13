@@ -88,8 +88,8 @@ static void disable_swapfile(void)
 static int add_blocks_to_extent_chain(struct toi_bdev_info *chain,
     unsigned long start, unsigned long end)
 {
-  if (test_action_state(TOI_TEST_BIO))
-    toi_message(TOI_IO, TOI_VERBOSE, 0, "Adding extent %lu-%lu to "
+  if (0 && test_action_state(TOI_TEST_BIO))
+    toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "Adding extent %lu-%lu to "
         "chain %px.", start << chain->bmap_shift,
         end << chain->bmap_shift, chain);
 
@@ -103,7 +103,7 @@ static int get_main_pool_phys_params(struct toi_bdev_info *chain)
   unsigned long address, extent_min = 0, extent_max = 0;
   int empty = 1;
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "get main pool phys params for "
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "get main pool phys params for "
       "chain %d.", chain->allocator_index);
 
   if (!chain->allocations.first)
@@ -174,7 +174,7 @@ void si_swapinfo_no_compcache(void)
  */
 static unsigned long toi_swap_storage_available(void)
 {
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "In toi_swap_storage_available.");
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "In toi_swap_storage_available.");
   si_swapinfo_no_compcache();
   return swapinfo.freeswap + swap_allocated;
 }
@@ -202,7 +202,7 @@ static void toi_swap_free_storage(struct toi_bdev_info *chain)
   struct hibernate_extent *extentpointer;
   unsigned long extentvalue;
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "Freeing storage for chain %px.",
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "Freeing storage for chain %px.",
       chain);
 
   swap_allocated -= chain->allocations.size;
@@ -230,7 +230,7 @@ static int toi_swap_allocate_storage(struct toi_bdev_info *chain,
 {
   unsigned long gotten = 0;
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "  Swap allocate storage: Asked to"
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "  Swap allocate storage: Asked to"
       " allocate %lu pages from device %d.", request,
       chain->allocator_index);
 
@@ -258,7 +258,7 @@ static int toi_swap_allocate_storage(struct toi_bdev_info *chain,
       break;
   }
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "  Allocated %lu pages.", gotten);
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "  Allocated %lu pages.", gotten);
   return gotten;
 }
 
@@ -266,7 +266,7 @@ static int toi_swap_register_storage(void)
 {
   int i, result = 0;
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "toi_swap_register_storage.");
+  toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "toi_swap_register_storage.");
   for (i = 0; i < MAX_SWAPFILES; i++) {
     struct swap_info_struct *si = get_swap_info_struct(i);
     struct toi_bdev_info *devinfo;
@@ -306,7 +306,7 @@ static int toi_swap_register_storage(void)
     p = d_path(&si->swap_file->f_path, buf, sizeof(buf));
     sprintf(devinfo->name, "swap on %s", p);
 
-    toi_message(TOI_IO, TOI_VERBOSE, 0, "Registering swap storage:"
+    toi_message(TOI_STORAGE, TOI_VERBOSE, 0, "Registering swap storage:"
         " Device %d (%lx), prio %d.", i,
         (unsigned long) devinfo->dev_t, devinfo->prio);
     toi_bio_ops.register_storage(devinfo);
