@@ -327,28 +327,26 @@ struct pbe *pbe_from_orig_page(struct page *orig_page, int is_high)
   int index, min, max, iterations = 0;
   struct page *high_page = NULL,
               **my_last_high_page = raw_cpu_ptr(&last_high_page),
-              **my_last_sought = raw_cpu_ptr(&last_sought);
+              **my_last_page_start = raw_cpu_ptr(&last_page_start);
   struct pbe *this, **my_last_low_page = raw_cpu_ptr(&last_low_page);
   void *compare;
 
   if (is_high) {
-    if (*my_last_sought && *my_last_high_page &&
-        *my_last_sought < orig_page)
+    if (*my_last_page_start && *my_last_high_page &&
+        *my_last_page_start <= orig_page)
       high_page = *my_last_high_page;
     else
       high_page = (struct page *) restore_highmem_pblist;
     this = (struct pbe *) kmap(high_page);
     compare = orig_page;
   } else {
-    if (*my_last_sought && *my_last_low_page &&
-        *my_last_sought < orig_page)
+    if (*my_last_page_start && *my_last_low_page &&
+        *my_last_page_start <= orig_page)
       this = *my_last_low_page;
     else
       this = restore_pblist;
     compare = page_address(orig_page);
   }
-
-  *my_last_sought = orig_page;
 
   /* Locate page containing pbe */
   while (this[PBES_PER_PAGE - 1].next &&
@@ -363,6 +361,10 @@ struct pbe *pbe_from_orig_page(struct page *orig_page, int is_high)
       this = this[PBES_PER_PAGE - 1].next;
     }
   }
+
+  *my_last_page_start = is_high ?
+    (struct page *) page_to_pfn((struct page *) this[0].orig_address) :
+    virt_to_page(this[0].orig_address);
 
   /* Do a binary search within the page */
   min = 0;
@@ -618,7 +620,7 @@ static int worker_rw_loop(void *data)
 {
   unsigned long data_pfn, write_pfn, next_jiffies = jiffies + HZ / 4,
                 jif_index = 1, start_time = jiffies, thread_num = 0;
-  int result = 0, my_io_index = 0, last_worker;
+  int result = 0, my_io_index = 0, last_worker, pages_done = 0;
   struct page *buffer = toi_alloc_page(28, TOI_ATOMIC_GFP);
   void *buffer_addr = 0;
   cpumask_var_t orig_mask;
