@@ -1765,6 +1765,11 @@ static int __read_pageset1(void)
     toi_bkd.toi_default_console_level = toi_header->param3;
   }
   clear_toi_state(TOI_IGNORE_LOGLEVEL);
+
+  if (test_action_state(TOI_NO_MULTITHREADED_IO)) {
+    toi_stop_other_threads();
+  }
+
   pagedir2.size = toi_header->pageset_2_size;
   for (i = 0; i < 4; i++)
     toi_bkd.toi_io_time[i/2][i%2] =
