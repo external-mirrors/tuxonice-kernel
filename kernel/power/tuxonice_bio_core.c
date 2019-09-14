@@ -36,21 +36,46 @@
 #ifndef MEASURE_MUTEX_CONTENTION
 #define my_mutex_lock(index, the_lock) mutex_lock(the_lock)
 #define my_mutex_unlock(index, the_lock) mutex_unlock(the_lock)
+#define reset_mutex_contention() do { } while(0)
+#define contention_storage 0
+#define save_contention_data(bkd) do { } while()
+#define restore_contention_data(bkd) do { } while()
 #else
 unsigned long mutex_times[2][2][NR_CPUS];
+#define contention_storage (sizeof(unsigned long) * 4 * NR_CPUS)
 #define my_mutex_lock(index, the_lock) do { \
-  int have_mutex; \
-  have_mutex = mutex_trylock(the_lock); \
-  if (!have_mutex) { \
+  int have_mutex = mutex_trylock(the_lock); \
+  if (have_mutex) { \
+    mutex_times[index][1][smp_processor_id()]++; \
+  } else { \
     mutex_lock(the_lock); \
     mutex_times[index][0][smp_processor_id()]++; \
-  } else { \
-    mutex_times[index][1][smp_processor_id()]++; \
-  }
+  } \
+} while (0)
 
-#define my_mutex_unlock(index, the_lock) \
+#define my_mutex_unlock(index, the_lock) do { \
   mutex_unlock(the_lock); \
 } while (0)
+
+static void restore_contention_data(struct toi_boot_kernel_data *bkd)
+{
+  memcpy(&mutex_times, &bkd->mutex_contention, sizeof(mutex_times));
+}
+
+static void save_contention_data(struct toi_boot_kernel_data *bkd)
+{
+  memcpy(&bkd->mutex_contention, &mutex_times, sizeof(mutex_times));
+}
+
+static void reset_mutex_contention(void) {
+  int i, k;
+  for (i = 0; i < 2; i++) {
+    for (k = 0; k < NR_CPUS; k++) {
+      mutex_times[i][0][k] = 0;
+      mutex_times[i][1][k] = 0;
+    }
+  }
+}
 #endif
 
 static int target_outstanding_io = 1024;
@@ -543,18 +568,24 @@ static int toi_bio_print_debug_stats(char *buffer, int size)
     len += scnprintf(buffer + len, size - len,
         "  Mutex contention while reading:\n  Contended      Free\n");
 
-    for_each_online_cpu(i)
-      len += scnprintf(buffer + len, size - len,
-          "  %9lu %9lu\n",
-          mutex_times[0][0][i], mutex_times[0][1][i]);
+    for_each_online_cpu(i) {
+      if (mutex_times[0][0][i] || mutex_times[0][1][i]) {
+        len += scnprintf(buffer + len, size - len,
+            "  %9lu %9lu\n",
+            mutex_times[0][0][i], mutex_times[0][1][i]);
+      }
+    }
 
     len += scnprintf(buffer + len, size - len,
         "  Mutex contention while writing:\n  Contended      Free\n");
 
-    for_each_online_cpu(i)
-      len += scnprintf(buffer + len, size - len,
-          "  %9lu %9lu\n",
-          mutex_times[1][0][i], mutex_times[1][1][i]);
+    for_each_online_cpu(i) {
+      if (mutex_times[0][0][i] || mutex_times[0][1][i]) {
+        len += scnprintf(buffer + len, size - len,
+            "  %9lu %9lu\n",
+            mutex_times[1][0][i], mutex_times[1][1][i]);
+      }
+    }
 
   }
 #endif
@@ -782,6 +813,30 @@ static int toi_rw_cleanup(int writing)
         reason_name[i], atomic_read(&reasons[i]));
     atomic_set(&reasons[i], 0);
   }
+
+#ifdef MEASURE_MUTEX_CONTENTION
+  printk(KERN_INFO
+      "  Mutex contention while reading:\n  Contended      Free\n");
+
+  for_each_online_cpu(i) {
+    if (mutex_times[0][0][i] || mutex_times[0][1][i]) {
+      printk(KERN_EMERG
+          "  %9lu %9lu\n",
+          mutex_times[0][0][i], mutex_times[0][1][i]);
+    }
+  }
+
+  printk(KERN_INFO
+      "  Mutex contention while writing:\n  Contended      Free\n");
+
+  for_each_online_cpu(i) {
+    if (mutex_times[1][0][i] || mutex_times[1][1][i]) {
+      printk(KERN_EMERG
+          "  %9lu %9lu\n",
+          mutex_times[1][0][i], mutex_times[1][1][i]);
+    }
+  }
+#endif
 
   current_stream = 0;
   return result;
@@ -1274,7 +1329,7 @@ static int toi_rw_header_chunk_noreadahead(int writing,
  **/
 static int toi_bio_storage_needed(void)
 {
-  return sizeof(int) + PAGE_SIZE + toi_bio_devinfo_storage_needed();
+  return sizeof(int) + PAGE_SIZE + toi_bio_devinfo_storage_needed() + contention_storage;
 }
 
 /**
@@ -1285,7 +1340,10 @@ static int toi_bio_save_config_info(char *buf)
 {
   int *ints = (int *) buf;
   ints[0] = target_outstanding_io;
-  return sizeof(int);
+#ifdef MEASURE_MUTEX_CONTENTION
+  memcpy((char *) &ints[1], (char *) &mutex_times, contention_storage);
+#endif
+  return sizeof(int) + contention_storage;
 }
 
 /**
@@ -1297,6 +1355,9 @@ static void toi_bio_load_config_info(char *buf, int size)
 {
   int *ints = (int *) buf;
   target_outstanding_io  = ints[0];
+#ifdef MEASURE_MUTEX_CONTENTION
+  memcpy((char *) &mutex_times, (char *) &ints[1], contention_storage);
+#endif
 }
 
 void close_resume_dev_t(int force)
@@ -1359,16 +1420,8 @@ static int toi_bio_initialise(int starting_cycle)
 
   toi_queue_flusher = (num_online_cpus() > 1) ? current : NULL;
 
-#ifdef MEASURE_MUTEX_CONTENTION
-  {
-    int i, j, k;
+  reset_mutex_contention();
 
-    for (i = 0; i < 2; i++)
-      for (j = 0; j < 2; j++)
-        for_each_online_cpu(k)
-          mutex_times[i][j][k] = 0;
-  }
-#endif
   result = open_resume_dev_t(0, 1);
 
   if (result)
@@ -1456,6 +1509,17 @@ static void toi_bio_cleanup(int finishing_cycle)
   header_block_device = NULL;
 
   close_resume_dev_t(0);
+}
+
+static void toi_bio_core_pre_atomic_restore(struct toi_boot_kernel_data *bkd)
+{
+  save_contention_data(bkd);
+}
+
+static void toi_bio_core_post_atomic_restore(struct toi_boot_kernel_data *bkd)
+{
+  restore_contention_data(bkd);
+  toi_bio_chains_post_atomic(bkd);
 }
 
 static int toi_bio_write_header_init(void)
@@ -1878,7 +1942,8 @@ struct toi_module_ops toi_blockwriter_ops = {
   .load_config_info               = toi_bio_load_config_info,
   .initialise                     = toi_bio_initialise,
   .cleanup                        = toi_bio_cleanup,
-  .post_atomic_restore            = toi_bio_chains_post_atomic,
+  .pre_atomic_restore             = toi_bio_core_pre_atomic_restore,
+  .post_atomic_restore            = toi_bio_core_post_atomic_restore,
 
   .rw_init                        = toi_rw_init,
   .rw_cleanup                     = toi_rw_cleanup,

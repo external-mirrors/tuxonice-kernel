@@ -39,6 +39,7 @@ struct toi_boot_kernel_data {
   unsigned long dedup_bytes_in;
   unsigned long dedup_bytes_out;
   unsigned long pruned_pages;
+  unsigned long mutex_contention[2][2][NR_CPUS];
 };
 
 extern struct toi_boot_kernel_data toi_bkd;
