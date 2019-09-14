@@ -79,7 +79,7 @@ struct toi_module_ops *first_filter;
 static atomic_t toi_num_other_threads;
 static DECLARE_WAIT_QUEUE_HEAD(toi_worker_wait_queue);
 enum toi_worker_commands {
-  TOI_IO_WORKER_STOP,
+  TOI_IO_WORKER_WAIT,
   TOI_IO_WORKER_RUN,
   TOI_IO_WORKER_EXIT
 };
@@ -640,14 +640,23 @@ static int worker_rw_loop(void *data)
     buffer_addr = kmap(buffer);
   }
 
-top:
-  if (io_write) {
-    mutex_lock(&io_mutex);
-  }
-  thread_num = atomic_add_return(1, &toi_io_workers) - 1;
+  printk(KERN_INFO "worker_rw_loop %d running.", smp_processor_id());
 
   cpumask_copy(&current->cpus_allowed, orig_mask);
   schedule();
+
+top:
+  if (data) {
+    printk(KERN_INFO "Waiting to be told to start.");
+    wait_event(toi_worker_wait_queue, toi_worker_command != TOI_IO_WORKER_WAIT);
+    printk(KERN_INFO "Starting.");
+  }
+
+  thread_num = atomic_add_return(1, &toi_io_workers) - 1;
+
+  if (io_write) {
+    mutex_lock(&io_mutex);
+  }
 
   while (!(io_write && test_result_state(TOI_ABORTED)) &&
       toi_worker_command == TOI_IO_WORKER_RUN) {
@@ -721,8 +730,7 @@ top:
       }
     }
 
-    if (!thread_num) {
-      if(my_io_index + io_base > io_nextupdate)
+    if (my_io_index + io_base == io_nextupdate) {
         io_nextupdate = status_update(io_write,
             my_io_index + io_base,
             jiffies - start_time);
@@ -765,7 +773,7 @@ top:
     /* First, if we're doing I/O, wait for it to finish */
     wait_event(toi_worker_wait_queue, toi_worker_command != TOI_IO_WORKER_RUN);
     /* Then wait to be told what to do next */
-    wait_event(toi_worker_wait_queue, toi_worker_command != TOI_IO_WORKER_STOP);
+    wait_event(toi_worker_wait_queue, toi_worker_command != TOI_IO_WORKER_WAIT);
     if (toi_worker_command == TOI_IO_WORKER_RUN)
       goto top;
   }
@@ -794,7 +802,8 @@ int toi_start_other_threads(void)
   if (test_action_state(TOI_NO_MULTITHREADED_IO))
     return 0;
 
-  toi_worker_command = TOI_IO_WORKER_STOP;
+  printk(KERN_INFO "Starting %d other threads.", to_start);
+  toi_worker_command = TOI_IO_WORKER_WAIT;
 
   for_each_online_cpu(cpu) {
     if (num_started == to_start)
@@ -918,7 +927,7 @@ static int do_rw_loop(int write, int finish_at, struct memory_bitmap *pageflags,
 
   printk(KERN_CONT "\n");
 
-  toi_worker_command = TOI_IO_WORKER_STOP;
+  toi_worker_command = TOI_IO_WORKER_EXIT;
   wake_up(&toi_worker_wait_queue);
 
   if (unlikely(test_toi_state(TOI_STOP_RESUME))) {

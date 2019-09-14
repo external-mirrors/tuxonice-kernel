@@ -404,6 +404,7 @@ static int toi_resume_can_resume(void) {
     // external code to give us info about superblocks.
     toi_fs_info_preload();
     toi_prepare_console();
+    toi_start_other_threads();
     return 0;
   }
 
@@ -1158,7 +1159,6 @@ static int do_load_atomic_copy(void)
 }
 
 static int toi_load_image_prepare(void) {
-  toi_start_other_threads();
 
   if (!do_load_atomic_copy()) {
     return 0;
