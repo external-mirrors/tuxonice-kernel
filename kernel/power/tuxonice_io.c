@@ -56,7 +56,7 @@ static int toi_image_header_version;
 static int io_write, io_finish_at, io_base, io_barmax, io_pageset, io_result;
 static int io_index, io_nextupdate, io_pc, io_pc_step;
 static DEFINE_MUTEX(io_mutex);
-static DEFINE_PER_CPU(struct page *, last_sought);
+static DEFINE_PER_CPU(struct page *, last_page_start);
 static DEFINE_PER_CPU(struct page *, last_high_page);
 static DEFINE_PER_CPU(char *, checksum_locn);
 static DEFINE_PER_CPU(struct pbe *, last_low_page);
@@ -855,7 +855,7 @@ static int do_rw_loop(int write, int finish_at, struct memory_bitmap *pageflags,
   toi_bio_queue_flusher_should_finish = 0;
 
   for_each_online_cpu(cpu) {
-    per_cpu(last_sought, cpu) = NULL;
+    per_cpu(last_page_start, cpu) = NULL;
     per_cpu(last_low_page, cpu) = NULL;
     per_cpu(last_high_page, cpu) = NULL;
   }
