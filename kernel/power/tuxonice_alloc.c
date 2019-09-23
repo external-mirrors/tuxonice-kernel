@@ -14,7 +14,7 @@
 #include "tuxonice_sysfs.h"
 #include "tuxonice.h"
 
-#define TOI_ALLOC_PATHS 42
+#define TOI_ALLOC_PATHS 43
 
 static DEFINE_MUTEX(toi_alloc_mutex);
 
@@ -72,6 +72,7 @@ static char *toi_alloc_desc[TOI_ALLOC_PATHS] = {
   "block i/o bdev struct",
   "copy before write", /* 40 */
   "superblock_info",
+  "image_page_state",
 };
 
 #define MIGHT_FAIL(FAIL_NUM, FAIL_VAL) \

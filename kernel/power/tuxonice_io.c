@@ -640,16 +640,12 @@ static int worker_rw_loop(void *data)
     buffer_addr = kmap(buffer);
   }
 
-  printk(KERN_INFO "worker_rw_loop %d running.", smp_processor_id());
-
   cpumask_copy(&current->cpus_allowed, orig_mask);
   schedule();
 
 top:
   if (data) {
-    printk(KERN_INFO "Waiting to be told to start.");
     wait_event(toi_worker_wait_queue, toi_worker_command != TOI_IO_WORKER_WAIT);
-    printk(KERN_INFO "Starting.");
   }
 
   thread_num = atomic_add_return(1, &toi_io_workers) - 1;
@@ -680,6 +676,8 @@ top:
     else /* Reading */
       result = read_next_page(&my_io_index, &write_pfn,
           buffer, &buf_size);
+
+    pages_done++;
 
     if (result) {
       /* Nothing to do? */
@@ -802,7 +800,6 @@ int toi_start_other_threads(void)
   if (test_action_state(TOI_NO_MULTITHREADED_IO))
     return 0;
 
-  printk(KERN_INFO "Starting %d other threads.", to_start);
   toi_worker_command = TOI_IO_WORKER_WAIT;
 
   for_each_online_cpu(cpu) {

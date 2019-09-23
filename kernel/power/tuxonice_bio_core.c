@@ -78,33 +78,36 @@ static void reset_mutex_contention(void) {
 }
 #endif
 
+static int page_idx, reset_idx;
+
 static int target_outstanding_io = 1024;
 static int max_outstanding_writes, max_outstanding_reads;
 
-static struct page *bio_queue_head, *bio_queue_tail;
-static atomic_t toi_bio_queue_size;
-static DEFINE_SPINLOCK(bio_queue_lock);
+atomic_t toi_bio_queue_size;
 
 static int free_mem_throttle, throughput_throttle;
 int more_readahead = 1;
-struct page *readahead_list_head, *readahead_list_tail;
 
 static struct page *waiting_on;
 
 static atomic_t toi_io_in_progress, toi_io_done;
 static DECLARE_WAIT_QUEUE_HEAD(num_in_progress_wait);
+static DECLARE_WAIT_QUEUE_HEAD(toi_writer_buffer_completion);
+static DECLARE_WAIT_QUEUE_HEAD(toi_writer_page_allocation);
+struct toi_image_page_state *toi_rw_next_page(int writing);
 
-int current_stream;
-/* Not static, so that the allocators can setup and complete
- * writing the header */
-char *toi_writer_buffer;
-int toi_writer_buffer_posn;
+int current_stream, pages_allocated, pages_needed;
+
+struct toi_image_page_state *page_state_head, *page_state_tail;
+rwlock_t page_state_head_lock;
+
+static atomic_t toi_rw_buffer_space_reserved;
 
 static DEFINE_MUTEX(toi_bio_page_split_mutex);
 DEFINE_MUTEX(toi_bio_order_mutex);
 
 static struct task_struct *toi_queue_flusher;
-static int toi_bio_queue_flush_pages(int dedicated_thread);
+static int toi_bio_queue_flush_pages(int dedicated_thread, int finishing);
 
 struct toi_module_ops toi_blockwriter_ops;
 
@@ -116,7 +119,7 @@ struct toi_incremental_image_pointer toi_inc_ptr[2][2];
 unsigned long raw_pages_allocd, header_pages_reserved;
 
 static int toi_rw_buffer(int writing, char *buffer, int buffer_size,
-    int no_readahead);
+    int no_readahead, struct toi_image_page_state **page, int *start);
 
 /**
  * set_free_mem_throttle - set the point where we pause to avoid oom.
@@ -240,14 +243,12 @@ static void toi_bio_reserve_header_space(unsigned long request)
 static void do_bio_wait(int reason)
 {
   struct page *was_waiting_on = waiting_on;
+  atomic_inc(&reasons[reason]);
 
   /* On SMP, waiting_on can be reset, so we make a copy */
   if (was_waiting_on) {
     wait_on_page_locked(was_waiting_on);
-    atomic_inc(&reasons[reason]);
   } else {
-    atomic_inc(&reasons[reason]);
-
     toi_message(TOI_IO, TOI_MEDIUM, 1,
         "do_bio_wait: about to wait on num_in_progress_wait with %d in flight,"
         " %ld free (throttle %d).",
@@ -303,7 +304,7 @@ static int throttle_if_needed(int flags)
     toi_message(TOI_IO, TOI_MEDIUM, 1,
         "throttle_if_needed: throughput throttle - outstanding I/O (%d) >= threshold (%d)",
          TOTAL_OUTSTANDING_IO, throughput_throttle);
-    result = toi_bio_queue_flush_pages(0);
+    result = toi_bio_queue_flush_pages(0, 0);
     if (result)
       return result;
     atomic_inc(&reasons[6]);
@@ -343,7 +344,7 @@ static void update_throughput_throttle(int jif_index)
  **/
 static int toi_finish_all_io(void)
 {
-  int result = toi_bio_queue_flush_pages(0);
+  int result = toi_bio_queue_flush_pages(0, 0);
   toi_bio_queue_flusher_should_finish = 1;
   wake_up(&toi_io_queue_flusher);
   wait_event(num_in_progress_wait, !TOTAL_OUTSTANDING_IO);
@@ -478,6 +479,7 @@ static int submit(int writing, struct block_device *dev, sector_t first_block,
 int toi_do_io(int writing, struct block_device *bdev, long block0,
     struct page *page, int locked, int syncio, int free_group)
 {
+
   page->private = 0;
 
   /* Do here so we don't race against toi_bio_get_next_page_read */
@@ -665,7 +667,7 @@ static int toi_write_init_incremental(int stream)
 
   // Store a blank pointer at the start of this incremental pageset
   memset(&toi_inc_ptr[stream][1], 0, sizeof(toi_inc_ptr[stream][1]));
-  result = toi_rw_buffer(WRITE, (char *) &toi_inc_ptr[stream][1], sizeof(toi_inc_ptr[stream][1]), 0);
+  result = toi_rw_buffer(WRITE, (char *) &toi_inc_ptr[stream][1], sizeof(toi_inc_ptr[stream][1]), 0, NULL, NULL);
   if (result)
     return result;
 
@@ -678,18 +680,49 @@ static int toi_write_init_incremental(int stream)
  */
 static int toi_read_init_incremental(int stream)
 {
-  int result;
+  int result = 0;
 
   // Set our position to the start of the next pageset
   toi_bio_restore_inc_image_ptr(&toi_inc_ptr[stream][1]);
 
   // Read the start of the next incremental pageset (if any)
-  result = toi_rw_buffer(READ, (char *) &toi_inc_ptr[stream][1], sizeof(toi_inc_ptr[stream][1]), 0);
+  result = toi_rw_buffer(READ, (char *) &toi_inc_ptr[stream][1], sizeof(toi_inc_ptr[stream][1]), 0, NULL, NULL);
 
   if (!result)
     result = toi_load_extent_chains();
 
   return result;
+}
+
+/**
+ * toi_allocate_page_state
+ */
+static int toi_allocate_page_state(int writing) {
+  struct toi_image_page_state *new_state = toi_rw_next_page(writing);
+
+  if (!new_state || IS_ERR(new_state)) {
+    return -ENOMEM;
+  }
+
+  new_state->index = pages_allocated + 1;
+
+  if (writing) {
+    atomic_inc(&toi_bio_queue_size);
+  }
+
+  if (page_state_tail) {
+    page_state_tail->next = new_state;
+  }
+  else {
+    write_lock(&page_state_head_lock);
+    page_state_head = page_state_tail = new_state;
+    write_unlock(&page_state_head_lock);
+  }
+
+  page_state_tail = new_state;
+  pages_allocated++;
+
+  return 0;
 }
 
 /**
@@ -701,21 +734,32 @@ static int toi_read_init_incremental(int stream)
  **/
 static int toi_rw_init(int writing, int stream_number)
 {
+  int result = 0;
+
   if (stream_number)
     toi_extent_state_restore(stream_number);
   else
     toi_extent_state_goto_start();
 
-  atomic_set(&toi_io_done, 0);
-
-  if (!toi_writer_buffer && writing) {
-    toi_writer_buffer = (char *) toi_get_zeroed_page(11,
-        TOI_ATOMIC_GFP);
+  if (writing) {
+    reset_idx = 0;
+    if (!current_stream)
+      page_idx = 0;
+  } else {
+    reset_idx = 1;
   }
 
-  toi_writer_buffer_posn = writing ? 0 : PAGE_SIZE;
+  atomic_set(&toi_io_done, 0);
+  atomic_set(&toi_rw_buffer_space_reserved, 0);
+  pages_allocated = 0;
+  pages_needed = 0;
 
   current_stream = stream_number;
+
+  printk("toi_rw_init");
+  if (!page_state_tail && writing) {
+    result = toi_allocate_page_state(writing);
+  }
 
   more_readahead = 1;
 
@@ -736,36 +780,6 @@ static int toi_rw_init(int writing, int stream_number)
 }
 
 /**
- * toi_bio_queue_write - queue a page for writing
- * @full_buffer: Pointer to a page to be queued
- *
- * Add a page to the queue to be submitted. If we're the queue flusher,
- * we'll do this once we've dropped toi_bio_page_split_mutex, so other threads can
- * continue to submit I/O while we're on the slow path doing the actual
- * submission.
- **/
-static void toi_bio_queue_write(char **full_buffer)
-{
-  struct page *page = virt_to_page(*full_buffer);
-  unsigned long flags;
-
-  *full_buffer = NULL;
-  page->private = 0;
-
-  spin_lock_irqsave(&bio_queue_lock, flags);
-  if (!bio_queue_head)
-    bio_queue_head = page;
-  else
-    bio_queue_tail->private = (unsigned long) page;
-
-  bio_queue_tail = page;
-  atomic_inc(&toi_bio_queue_size);
-
-  spin_unlock_irqrestore(&bio_queue_lock, flags);
-  wake_up(&toi_io_queue_flusher);
-}
-
-/**
  * toi_rw_cleanup - Cleanup after i/o.
  * @writing: Whether we were reading or writing.
  *
@@ -777,12 +791,8 @@ static int toi_rw_cleanup(int writing)
   int i, result = 0;
 
   toi_message(TOI_BIO, TOI_VERBOSE, 0, "toi_rw_cleanup.");
-  if (writing) {
-    if (toi_writer_buffer_posn && !test_result_state(TOI_ABORTED))
-      toi_bio_queue_write(&toi_writer_buffer);
-
-    while (bio_queue_head && !result)
-      result = toi_bio_queue_flush_pages(0);
+  if (writing && !test_result_state(TOI_ABORTED)) {
+    result = toi_bio_queue_flush_pages(0, 1);
 
     if (result)
       return result;
@@ -795,21 +805,13 @@ static int toi_rw_cleanup(int writing)
 
   result = toi_finish_all_io();
 
-  while (readahead_list_head) {
-    void *next = (void *) readahead_list_head->private;
-    toi__free_page(11, readahead_list_head);
-    readahead_list_head = next;
-  }
-
-  readahead_list_tail = NULL;
-
   if (!current_stream)
     return result;
 
   for (i = 0; i < NUM_REASONS; i++) {
     if (!atomic_read(&reasons[i]))
       continue;
-    printk("Waited for i/o due to %s %d times.\n",
+    printk(KERN_EMERG "Waited for i/o due to %s %d times.\n",
         reason_name[i], atomic_read(&reasons[i]));
     atomic_set(&reasons[i], 0);
   }
@@ -852,13 +854,11 @@ static int toi_rw_cleanup(int writing)
  **/
 static int toi_start_one_readahead(int dedicated_thread)
 {
-  char *buffer = NULL;
-  int oom = 0, result;
+  int oom = 0, result = 0;
 
-  while (!buffer) {
-    buffer = (char *) toi_get_zeroed_page(11,
-        TOI_ATOMIC_GFP);
-    if (!buffer) {
+  do {
+    result = toi_allocate_page_state(false);
+    if (result) {
       if (oom && !dedicated_thread) {
         printk("toi_start_one_readahead: oom and !dedicated thread.\n");
         return -ENOMEM;
@@ -874,12 +874,31 @@ static int toi_start_one_readahead(int dedicated_thread)
         return -ENOMEM;
       }
     }
+  } while(result);
+
+  result = toi_bio_rw_page(READ, page_state_tail, 11);
+
+  if (result == -ENOSPC) {
+    struct toi_image_page_state *prev = page_state_head,
+                                *freeing = page_state_tail;
+
+    write_lock(&page_state_head_lock);
+
+    if (prev == page_state_tail) {
+      page_state_head = page_state_tail = NULL;
+    }
+    else {
+      while (prev->next != page_state_tail) {
+        prev = prev->next;
+      }
+      prev->next = NULL;
+      page_state_tail = prev;
+    }
+    write_unlock(&page_state_head_lock);
+
+    toi_free_page(11, (unsigned long) freeing->buffer);
+    toi_kfree(42, freeing, sizeof(struct toi_image_page_state));
   }
-
-  result = toi_bio_rw_page(READ, virt_to_page(buffer), 0);
-
-  if (result == -ENOSPC)
-    toi__free_page(11, virt_to_page(buffer));
 
   if (result) {
     if (result == -ENOSPC)
@@ -942,7 +961,7 @@ static int bio_io_flusher(int writing)
 {
 
   if (writing)
-    return toi_bio_queue_flush_pages(1);
+    return toi_bio_queue_flush_pages(1, 0);
   else
     return toi_start_new_readahead(1);
 }
@@ -954,9 +973,26 @@ static int bio_io_flusher(int writing)
  * Read a page from disk, submitting readahead and cleaning up finished i/o
  * while we wait for the page we're after.
  **/
-static int toi_bio_get_next_page_read(int no_readahead)
+static int toi_bio_get_next_page_read(struct toi_image_page_state **state,
+    int no_readahead)
 {
-  if (unlikely(!readahead_list_head)) {
+  struct page *page;
+  struct toi_image_page_state *old = *state;
+
+  // State points to the page we just finished using. Free it.
+  write_lock(&page_state_head_lock);
+  *state = page_state_head->next;
+  if (page_state_head == page_state_tail) {
+    page_state_tail = page_state_head = NULL;
+  }
+  else {
+    page_state_head = *state;
+  }
+  write_unlock(&page_state_head_lock);
+  toi__free_page(11, virt_to_page(old->buffer));
+  toi_kfree(42, old, sizeof(struct toi_image_page_state));
+
+  if (unlikely(!page_state_head)) {
     /*
      * When reading the second page of the header, we have to
      * delay submitting the read until after we've gotten the
@@ -980,29 +1016,12 @@ static int toi_bio_get_next_page_read(int no_readahead)
   }
 
   /* Wait on the page if it isn't ready yet. */
-  if (PageLocked(readahead_list_head)) {
-    waiting_on = readahead_list_head;
+  page = virt_to_page(page_state_head->buffer);
+
+  if (PageLocked(page)) {
+    waiting_on = page;
     do_bio_wait(0);
   }
-
-  if (toi_writer_buffer) {
-    toi__free_page(11, virt_to_page(toi_writer_buffer));
-  }
-
-  toi_writer_buffer = page_address(readahead_list_head);
-
-  /*
-   * Remove the page from the readahead chain.
-   *
-   * We take the bio order mutex to protect against another thread
-   * adding a second page to the list between reading the private
-   * value and writing it to the list head (starting new readahead
-   * from toi_bio_read_page while we have progressed through there
-   * to toi_rw_buffer).
-   */
-  mutex_lock(&toi_bio_order_mutex);
-  readahead_list_head = (struct page *) readahead_list_head->private;
-  mutex_unlock(&toi_bio_order_mutex);
 
   return 0;
 }
@@ -1026,94 +1045,157 @@ static int toi_bio_get_next_page_read(int no_readahead)
  * for I/O.
  **/
 
-int toi_bio_queue_flush_pages(int dedicated_thread)
+int toi_bio_queue_flush_pages(int dedicated_thread, int finishing)
 {
-  unsigned long flags;
   int result = 0;
-  static DEFINE_MUTEX(busy);
 
-  if (!mutex_trylock(&busy))
+  read_lock(&page_state_head_lock);
+
+  if (dedicated_thread) {
+    goto top;
+  }
+
+  if (!page_state_head) {
+    read_unlock(&page_state_head_lock);
     return 0;
+  }
+
+  if (!finishing &&
+        atomic_read(&page_state_head->bytes_written) < PAGE_SIZE) {
+    read_unlock(&page_state_head_lock);
+    return 0;
+  }
 
 top:
-  spin_lock_irqsave(&bio_queue_lock, flags);
-  while (bio_queue_head) {
-    struct page *page = bio_queue_head;
-    bio_queue_head = (struct page *) page->private;
-    if (bio_queue_tail == page)
-      bio_queue_tail = NULL;
-    atomic_dec(&toi_bio_queue_size);
-    spin_unlock_irqrestore(&bio_queue_lock, flags);
+  while (page_state_head) {
+    struct toi_image_page_state *current_page = page_state_head;
+    int ready = (finishing ||
+      atomic_read(&current_page->bytes_written) == PAGE_SIZE);
 
-    /*
-     * Don't generate more error messages if already had one
-     *
-     * Protected by the mutex above - writes won't be out of order.
-     */
-    if (!result)
-      result = toi_bio_rw_page(WRITE, page, 11);
+    if (!ready) {
+      if (finishing || dedicated_thread) {
+        printk("Waiting for page %d to complete. %d bytes written", current_page->index,
+            atomic_read(&current_page->bytes_written));
+        wait_event(toi_writer_buffer_completion,
+            atomic_read(&current_page->bytes_written) == PAGE_SIZE);
+        printk("Finished waiting for page %px to complete.", current_page);
+      }
+      else {
+        read_unlock(&page_state_head_lock);
+        return 0;
+      }
+    }
+
+    read_unlock(&page_state_head_lock);
+    write_lock(&page_state_head_lock);
+
+    RW_PRINTK("Removing page from the head of the list (%d) Filled: %d",
+        current_page->index,
+        atomic_read(&current_page->bytes_written));
+
+    page_state_head = page_state_head->next;
+    if (page_state_tail == current_page) {
+      page_state_tail = page_state_head;
+    }
+
+    atomic_dec(&toi_bio_queue_size);
+
+    write_unlock(&page_state_head_lock);
+    read_lock(&page_state_head_lock);
+
+    if (!result) {
+      // RW_PRINTK("toi_bio_rw_page %px - %px.", current_page, current_page->buffer);
+      result = toi_bio_rw_page(WRITE, current_page, 11);
+    }
 
     /*
      * If writing the page failed, don't drop out.
      * Flush the rest of the queue too.
      */
-    if (result)
-      toi__free_page(11 , page);
-    spin_lock_irqsave(&bio_queue_lock, flags);
+    if (result) {
+      toi__free_page(11 , virt_to_page(current_page->buffer));
+      toi_kfree(42, current_page, sizeof(struct toi_image_page_state));
+    }
   }
-  spin_unlock_irqrestore(&bio_queue_lock, flags);
 
   if (dedicated_thread) {
-    wait_event(toi_io_queue_flusher, bio_queue_head ||
+    wait_event(toi_io_queue_flusher, page_state_head ||
         toi_bio_queue_flusher_should_finish);
-    if (likely(!toi_bio_queue_flusher_should_finish))
+    if (likely(!toi_bio_queue_flusher_should_finish)) {
       goto top;
+    }
     toi_bio_queue_flusher_should_finish = 0;
   }
 
-  mutex_unlock(&busy);
+  read_unlock(&page_state_head_lock);
+
   return result;
 }
 
 /**
- * toi_bio_get_new_page - get a new page for I/O
- * @full_buffer: Pointer to a page to allocate.
- **/
-static int toi_bio_get_new_page(char **full_buffer)
+ *
+ */
+struct toi_image_page_state *toi_rw_next_page(int writing)
 {
-  while (!*full_buffer) {
-    *full_buffer = (char *) toi_get_zeroed_page(11, TOI_ATOMIC_GFP);
-    if (!*full_buffer) {
-      set_free_mem_throttle();
-      do_bio_wait(3);
-    }
+  struct toi_image_page_state *state = toi_kzalloc(42, sizeof(struct toi_image_page_state), GFP_ATOMIC);
+  int result;
+
+  if (!state) {
+    return state;
   }
 
-  return 0;
+  state->buffer = (char *) toi_get_zeroed_page(11, TOI_ATOMIC_GFP);
+  if (!state->buffer) {
+    toi_kfree(42, state, sizeof(struct toi_image_page_state));
+    return NULL;
+  }
+
+  if (!writing && !pages_allocated) {
+    // When reading the image, the first page is handled manually
+    // as it needs to be loaded before the following code can run.
+    return state;
+  }
+
+  result = toi_bio_allocate_page_space(state, writing);
+  if (result) {
+    toi_free_page(11, (unsigned long) state->buffer);
+    toi_kfree(42, state, sizeof(struct toi_image_page_state));
+    return ERR_PTR((long) result);
+  }
+
+  return state;
 }
 
 /**
  * toi_rw_buffer - combine smaller buffers into PAGE_SIZE I/O
- * @writing:                Bool - whether writing (or reading).
- * @buffer:                The start of the buffer to write or fill.
- * @buffer_size:        The size of the buffer to write or fill.
- * @no_readahead:        Don't try to start readhead (when getting extents).
+ * @writing:        Bool - whether writing (or reading).
+ * @buffer:         The start of the buffer to write or fill.
+ * @buffer_size:    The size of the buffer to write or fill.
+ * @no_readahead:   Don't try to start readhead (when getting extents).
+ * @start:          Int - Pointer to unused reserved area.
  **/
 static int toi_rw_buffer(int writing, char *buffer, int buffer_size,
-    int no_readahead)
+    int no_readahead, struct toi_image_page_state **page, int *start)
 {
-  int bytes_left = buffer_size, result = 0;
+  int bytes_left = buffer_size, result = 0, __maybe_unused cpu = smp_processor_id();
+
+  // RW_PRINTK("toi_rw_buffer: CPU %d: (*page)->buffer is %px. Starting at %d", cpu, (*page)->buffer, *start);
 
   while (bytes_left) {
+    int page_offset = (*start) & (PAGE_SIZE - 1);
     char *source_start = buffer + buffer_size - bytes_left;
-    char *dest_start = toi_writer_buffer + toi_writer_buffer_posn;
-    int capacity = PAGE_SIZE - toi_writer_buffer_posn;
+    char *dest_start = (*page)->buffer + page_offset;
+    int capacity = PAGE_SIZE - page_offset;
     char *to = writing ? dest_start : source_start;
     char *from = writing ? source_start : dest_start;
 
-    if (bytes_left <= capacity) {
+    // RW_PRINTK("toi_rw_buffer: CPU %d: bytes left is %d. Start is %ld (%px). Capacity is %d.",
+    //    cpu, bytes_left, PAGE_SIZE - capacity, (*page)->buffer, capacity);
+
+    if (bytes_left < capacity) {
       memcpy(to, from, bytes_left);
-      toi_writer_buffer_posn += bytes_left;
+      (*start) += bytes_left;
+      atomic_add(bytes_left, &(*page)->bytes_written);
       return 0;
     }
 
@@ -1121,34 +1203,34 @@ static int toi_rw_buffer(int writing, char *buffer, int buffer_size,
     if (capacity) {
       memcpy(to, from, capacity);
       bytes_left -= capacity;
+      (*start) += capacity;
+      atomic_add(capacity, &(*page)->bytes_written);
     }
 
-    if (!writing) {
+    if (writing) {
+      (*page) = (*page)->next;
+    }
+    else {
+
       /*
        * Perform actual I/O:
        * read readahead_list_head into toi_writer_buffer
        */
-      int result = toi_bio_get_next_page_read(no_readahead);
+      result = toi_bio_get_next_page_read(page, no_readahead);
       if (result) {
-        printk("toi_bio_get_next_page_read "
-            "returned %d. Expecting to read %d bytes.\n", result, bytes_left);
-        return result;
-      }
-    } else {
-      toi_bio_queue_write(&toi_writer_buffer);
-      result = toi_bio_get_new_page(&toi_writer_buffer);
-      if (result) {
-        printk(KERN_ERR "toi_bio_get_new_page returned "
-            "%d.\n", result);
+        printk("toi_rw_buffer: CPU %d: toi_bio_get_next_page_read "
+            "returned %d. Expecting to read %d bytes.\n", cpu, result, bytes_left);
         return result;
       }
     }
 
-    toi_writer_buffer_posn = 0;
     toi_cond_pause(0, NULL);
+
+    // RW_PRINTK("toi_rw_buffer: CPU %d: Started new page, %d bytes reserved for current data being written.", cpu, atomic_read(&toi_rw_buffer_space_reserved));
   }
 
-  return 0;
+  // RW_PRINTK("toi_rw_buffer: CPU %d: Finished writing page.", cpu);
+  return result;
 }
 
 /**
@@ -1163,8 +1245,9 @@ static int toi_rw_buffer(int writing, char *buffer, int buffer_size,
 static int toi_bio_read_page(unsigned long *pfn, unsigned int *buf_flags,
     void *buffer_page, unsigned int *buf_size)
 {
-  int result = 0;
+  int result = 0, this_idx, start;
   unsigned int buf_size_and_flags;
+  struct toi_image_page_state *page_state;
 
   throttle_if_needed(0);
 
@@ -1192,8 +1275,9 @@ static int toi_bio_read_page(unsigned long *pfn, unsigned int *buf_flags,
    * We can validly find there's nothing to read in a multithreaded
    * situation.
    */
-  if (toi_rw_buffer(READ, (char *) pfn, sizeof(unsigned long), 0) ||
-      toi_rw_buffer(READ, (char *) &buf_size_and_flags, sizeof(int), 0)) {
+  if (toi_rw_buffer(READ, (char *) &this_idx, sizeof(int), 0, &page_state, &start) ||
+      toi_rw_buffer(READ, (char *) pfn, sizeof(unsigned long), 0, &page_state, &start) ||
+      toi_rw_buffer(READ, (char *) &buf_size_and_flags, sizeof(int), 0, &page_state, &start)) {
     result = -ENODATA;
     goto out_unlock;
   }
@@ -1201,9 +1285,21 @@ static int toi_bio_read_page(unsigned long *pfn, unsigned int *buf_flags,
   *buf_flags = buf_size_and_flags >> PAGE_SHIFT;
   *buf_size = (buf_size_and_flags & (PAGE_SIZE - 1)) + 1;
 
-  if (toi_rw_buffer(READ, buffer_page, *buf_size, 0)) {
+  if (toi_rw_buffer(READ, buffer_page, *buf_size, 0, &page_state, &start)) {
     result = -ENODATA;
     goto out_unlock;
+  }
+
+  if (reset_idx) {
+    page_idx = this_idx;
+    reset_idx = 0;
+  } else {
+    page_idx++;
+    if (!this_idx)
+      result = -ENODATA;
+    else if (page_idx != this_idx)
+      printk(KERN_ERR "Got page index %d, expected %d.\n",
+          this_idx, page_idx);
   }
 
 out_unlock:
@@ -1224,38 +1320,150 @@ out:
 static int toi_bio_write_page(unsigned long pfn, unsigned int *buf_flags,
     void *buffer_page, unsigned int *buf_size)
 {
-  int result = 0, result2 = 0;
-  unsigned int buf_size_and_flags = (*buf_size - 1) | (*buf_flags << PAGE_SHIFT);
+  int result = 0, result2 = 0, reservation_end, next_start, start, start_page, end_page, offset;
+  int i;
+  unsigned int buf_size_and_flags = (*buf_size - 1) | (*buf_flags << PAGE_SHIFT),
+               space_needed, __maybe_unused cpu = smp_processor_id();
+  struct toi_image_page_state *page_state, *first_page_state = page_state_tail;
 
   if (unlikely(test_action_state(TOI_TEST_FILTER_SPEED)))
     return 0;
 
   throttle_if_needed(0);
 
-  my_mutex_lock(1, &toi_bio_page_split_mutex);
-
   if (test_result_state(TOI_ABORTED)) {
-    my_mutex_unlock(1, &toi_bio_page_split_mutex);
     return 0;
   }
 
+  if (unlikely(test_action_state(TOI_BIO_MUTEX))) {
+    my_mutex_lock(1, &toi_bio_page_split_mutex);
+  }
+
+  page_idx++;
+
   /*
    * Structure in the image:
-   *        [destination pfn|page size|page data]
-   * buf_size is PAGE_SIZE
+   *        [destination pfn|page size_and_flags|page data]
+   * buf_size is PAGE_SIZE at most, less if modified.
    */
-  if (toi_rw_buffer(WRITE, (char *) &pfn, sizeof(unsigned long), 0) ||
-      toi_rw_buffer(WRITE, (char *) &buf_size_and_flags, sizeof(int), 0) ||
-      toi_rw_buffer(WRITE, buffer_page, *buf_size, 0)) {
+  space_needed = sizeof(int) + sizeof(unsigned long) + sizeof(int) + *buf_size;
+  next_start = atomic_add_return(space_needed, &toi_rw_buffer_space_reserved);
+
+  reservation_end = next_start - 1;
+  end_page = (reservation_end >> PAGE_SHIFT) + 1;
+
+  start = next_start - space_needed;
+  start_page = (start >> PAGE_SHIFT) + 1;
+
+  offset = start & (PAGE_SIZE - 1);
+
+  if (RW_PRINTK_COND) {
+    RW_PRINTK("toi_bio_write_page: CPU %d: Need %d bytes. Reserved %d-%d.", cpu, space_needed, reservation_end - space_needed, reservation_end - 1);
+  }
+
+  if (test_result_state(TOI_ABORTED)) {
+    if (unlikely(test_action_state(TOI_BIO_MUTEX))) {
+      my_mutex_unlock(1, &toi_bio_page_split_mutex);
+    }
+    return -EIO;
+  }
+
+  if (RW_PRINTK_COND) {
+    RW_PRINTK("toi_bio_write_page: CPU %d: Start page is %d. End page is %d. Allocated is %d. Previous end page %d.", cpu, start_page, end_page, pages_allocated, previous_end_page);
+  }
+
+  while (end_page > pages_allocated) {
+    int page_id = pages_allocated + 1;
+    int first_unallocated_byte = pages_allocated << PAGE_SHIFT;
+
+    if (RW_PRINTK_COND) {
+      RW_PRINTK("toi_bio_write_page: CPU %d: Last page needed is %d. Only %d pages allocated so far.", cpu, end_page, pages_allocated);
+    }
+
+    if (end_page > pages_needed) {
+      RW_PRINTK("toi_bio_write_page: CPU %d: end page %d > pages_needed %d", cpu, end_page, pages_needed);
+      pages_needed = end_page;
+      if (RW_PRINTK_COND) {
+        RW_PRINTK("toi_bio_write_page: CPU %d: pages_needed is now %d.", cpu, pages_needed);
+      }
+    }
+
+    if (start <= first_unallocated_byte && reservation_end >= first_unallocated_byte) {
+      RW_PRINTK("toi_bio_write_page: CPU %d: First unallocated byte in this page.", cpu);
+
+      if (RW_PRINTK_COND) {
+        RW_PRINTK("toi_bio_write_page: CPU %d: Allocating page %d.", cpu, pages_allocated + 1);
+      }
+
+      result = toi_allocate_page_state(true);
+
+      if (result) {
+        printk("toi_allocate_page_state returned %d.", result);
+        return result;
+      }
+
+      if (RW_PRINTK_COND) {
+        RW_PRINTK("toi_bio_write_page: CPU %d: pages_allocated is %d. Pages needed is %d.", cpu, pages_allocated, pages_needed);
+      }
+
+      wake_up(&toi_writer_page_allocation);
+    }
+    else {
+      if (RW_PRINTK_COND) {
+        RW_PRINTK("toi_bio_write_page: CPU %d: Start page isn't allocated yet either - waiting for the first user of the page to finish allocating it.", cpu);
+      }
+      wait_event(toi_writer_page_allocation, pages_allocated >= page_id);
+    }
+  }
+
+  if (RW_PRINTK_COND) {
+    RW_PRINTK("toi_bio_write_page: CPU %d: Have reserved bytes %d-%d in pages %d-%d", cpu, start, reservation_end - 1, start_page, end_page);
+  }
+
+  page_state = page_state_head;
+  while (page_state && page_state->index != start_page) {
+    page_state = page_state->next;
+  }
+
+  if (!page_state) {
+    page_state = page_state_head;
+
+    RW_PRINTK(KERN_EMERG "%d: *** %px (Seeking %d for %d-%d)", cpu, page_state, start_page, start, reservation_end);
+
+    while (page_state->index != start_page) {
+      page_state = page_state->next;
+      RW_PRINTK(KERN_CONT " => %px (%d)", page_state, page_state ? page_state->index : 0);
+    }
+    RW_PRINTK("\n");
+    BUG();
+  }
+
+  first_page_state = page_state;
+
+  if (toi_rw_buffer(WRITE, (char *) &page_idx, sizeof(int), 0, &page_state, &start) ||
+      toi_rw_buffer(WRITE, (char *) &pfn, sizeof(unsigned long), 0, &page_state, &start) ||
+      toi_rw_buffer(WRITE, (char *) &buf_size_and_flags, sizeof(int), 0, &page_state, &start) ||
+      toi_rw_buffer(WRITE, buffer_page, *buf_size, 0, &page_state, &start)) {
     printk(KERN_DEBUG "toi_rw_buffer returned non-zero to "
         "toi_bio_write_page.\n");
     result = -EIO;
   }
 
-  my_mutex_unlock(1, &toi_bio_page_split_mutex);
+  page_state = first_page_state;
+  for (i = start_page; i <= end_page; i++) {
+    RW_PRINTK("toi_rw_buffer: CPU %d. Page %d now has %d bytes filled) (%d-%d).",
+        cpu, page_state->index, atomic_read(&page_state->bytes_written), start_page, end_page);
+    page_state = page_state->next;
+  }
 
-  if (current == toi_queue_flusher)
-    result2 = toi_bio_queue_flush_pages(0);
+  if (unlikely(test_action_state(TOI_BIO_MUTEX))) {
+    my_mutex_unlock(1, &toi_bio_page_split_mutex);
+  }
+
+  wake_up(&toi_writer_buffer_completion);
+
+  if (!toi_queue_flusher || current == toi_queue_flusher)
+    result2 = toi_bio_queue_flush_pages(0, 0);
 
   return result ? result : result2;
 }
@@ -1275,16 +1483,59 @@ static int toi_bio_write_page(unsigned long pfn, unsigned int *buf_flags,
 static int _toi_rw_header_chunk(int writing, struct toi_module_ops *owner,
     char *buffer, int buffer_size, int no_readahead)
 {
-  int result = 0;
+  struct toi_image_page_state *page_state = page_state_tail, *write_from = NULL;
+  int result = 0, start, start_page, end_page, i, reservation_end, next_start;
+
+  next_start = atomic_add_return(buffer_size, &toi_rw_buffer_space_reserved);
+  reservation_end = next_start - 1;
+  start = next_start - buffer_size;
+
+  start_page = (start >> PAGE_SHIFT) + 1;
+  end_page = ((reservation_end - 1) >> PAGE_SHIFT) + 1;
+
+  printk("Start page is %d. Pages allocated is %d. End page is %d.",
+      start_page, pages_allocated, end_page);
+
+  if (writing && pages_allocated + 1 <= end_page) {
+    write_from = page_state_tail;
+  }
+
+  for (i = pages_allocated + 1; i <= end_page; i++) {
+
+    result = toi_allocate_page_state(writing);
+
+    if (result) {
+      printk("toi_allocate_page_state returned %d.", result);
+      return result;
+    }
+
+    if (!writing) {
+      printk("Read page %d @ %ld", page_state_tail->index, page_state_tail->offset);
+      toi_do_io(READ, page_state_tail->dev_info->bdev, page_state_tail->offset,
+          virt_to_page(page_state_tail->buffer), false, true, 11);
+    }
+  }
+
+  if (start_page < page_state->index) {
+    page_state = page_state_head;
+  }
+
+  while (page_state->index < start_page) {
+    page_state = page_state->next;
+  }
+
+  result = toi_rw_buffer(writing, (char *) buffer, buffer_size, 0, &page_state, &start);
 
   if (owner) {
     owner->header_used += buffer_size;
-    toi_message(TOI_HEADER, TOI_LOW, 1,
-        "Header: %s : %d bytes (%d/%d) from offset %d.",
+    //toi_message(TOI_HEADER, TOI_VERBOSE, 0,
+    printk(
+        "Header: %s : %d bytes (%d/%d) from offset %d => %px (%d).",
         owner->name,
         buffer_size, owner->header_used,
         owner->header_requested,
-        toi_writer_buffer_posn);
+        atomic_read(&toi_rw_buffer_space_reserved),
+        page_state, page_state ? page_state->index : 0);
     if (owner->header_used > owner->header_requested && writing) {
       printk(KERN_EMERG "TuxOnIce module %s is using more "
           "header space (%u) than it requested (%u).\n",
@@ -1298,17 +1549,29 @@ static int _toi_rw_header_chunk(int writing, struct toi_module_ops *owner,
     toi_message(TOI_HEADER, TOI_LOW, 1,
         "Header: (No owner): %d bytes (%d total so far) from "
         "offset %d.", buffer_size, unowned,
-        toi_writer_buffer_posn);
+        atomic_read(&toi_rw_buffer_space_reserved));
   }
 
   result = toi_rw_buffer(writing, buffer, buffer_size,
-      no_readahead);
+      no_readahead, &page_state, &start);
   toi_message(TOI_BIO, TOI_VERBOSE, 0, "rw_buffer returned "
       "%d.", result);
+
+  // Submit the previous page.
+  while (write_from) {
+    printk("Write page %d @ %ld", write_from->index, write_from->offset);
+    toi_do_io(READ, write_from->dev_info->bdev, write_from->offset,
+        virt_to_page(write_from->buffer), false, false, 11);
+    page_state_head = write_from->next;
+    toi_kfree(42, write_from, sizeof(struct toi_image_page_state));
+    atomic_dec(&toi_bio_queue_size);
+    write_from = (write_from->next == page_state_tail) ? NULL : write_from->next;
+  }
 
   total_header_bytes += buffer_size;
   toi_message(TOI_BIO, TOI_VERBOSE, 0, "_toi_rw_header_chunk returning "
       "%d.", result);
+
   return result;
 }
 
@@ -1475,7 +1738,7 @@ static unsigned long toi_bio_storage_allocated(void)
 }
 
 /*
- * If we have read part of the image, we might have filled  memory with
+ * If we have read part of the image, we might have filled memory with
  * data that should be zeroed out.
  */
 static void toi_bio_noresume_reset(void)
@@ -1497,9 +1760,9 @@ static void toi_bio_cleanup(int finishing_cycle)
   if (!finishing_cycle)
     return;
 
-  if (toi_writer_buffer) {
-    toi_free_page(11, (unsigned long) toi_writer_buffer);
-    toi_writer_buffer = NULL;
+  if (page_state_head && page_state_head->buffer) {
+    toi_free_page(11, (unsigned long) page_state_head->buffer);
+    page_state_head->buffer = NULL;
   }
 
   if (header_block_device && toi_sig_data &&
@@ -1528,7 +1791,6 @@ static int toi_bio_write_header_init(void)
 
   toi_message(TOI_BIO, TOI_VERBOSE, 0, "toi_bio_write_header_init");
   toi_rw_init(WRITE, 0);
-  toi_writer_buffer_posn = 0;
 
   /* Info needed to bootstrap goes at the start of the header.
    * First we save the positions and devinfo, including the number
@@ -1557,21 +1819,29 @@ static int toi_bio_write_header_init(void)
 
 static int toi_bio_write_header_cleanup(void)
 {
-  int result = 0;
+  int result = 0, result2;
+  while (page_state_head) {
+    struct toi_image_page_state *this = page_state_head;
 
-  if (toi_writer_buffer_posn)
-    toi_bio_queue_write(&toi_writer_buffer);
+    printk("Write page %d @ %ld", this->index, this->offset);
+    result = toi_do_io(READ, this->dev_info->bdev,
+        this->offset, virt_to_page(this->buffer),
+        false, false, 11);
 
-  result = toi_finish_all_io();
+    page_state_head = this->next;
+    toi_kfree(42, this, sizeof(struct toi_image_page_state));
+    atomic_dec(&toi_bio_queue_size);
+  }
+  result2 = toi_finish_all_io();
 
   unowned = 0;
   total_header_bytes = 0;
 
   /* Set signature to save we have an image */
-  if (!result)
+  if (!result && !result2)
     result = toi_bio_mark_have_image();
 
-  return result;
+  return result ? result : result2;
 }
 
 /*
@@ -1596,7 +1866,7 @@ static int toi_bio_read_header_init(void)
   int result = 0;
   char buf[32];
 
-  toi_writer_buffer_posn = 0;
+  atomic_set(&toi_rw_buffer_space_reserved, 0);
 
   toi_message(TOI_BIO, TOI_VERBOSE, 0, "toi_bio_read_header_init");
 
@@ -1612,6 +1882,7 @@ static int toi_bio_read_header_init(void)
    */
   toi_message(TOI_BIO, TOI_VERBOSE, 0, "Header dev_t is %x.",
       toi_sig_data->header_dev_t);
+
   if (toi_sig_data->have_uuid) {
     struct fs_info seek;
     dev_t device;
@@ -1632,21 +1903,25 @@ static int toi_bio_read_header_init(void)
 
     if (IS_ERR(header_block_device))
       return PTR_ERR(header_block_device);
-  } else
+    }
+  } else {
     header_block_device = resume_block_device;
-
-  if (!toi_writer_buffer)
-    toi_writer_buffer = (char *) toi_get_zeroed_page(11,
-        TOI_ATOMIC_GFP);
-  more_readahead = 1;
+  }
 
   /*
    * Read toi_swap configuration.
    * Headerblock size taken into account already.
    */
+  result = toi_allocate_page_state(false);
+  if (result) {
+    return result;
+  }
+
+  more_readahead = 1;
+
   result = toi_bio_ops.bdev_page_io(READ, header_block_device,
       toi_sig_data->first_header_block,
-      virt_to_page((unsigned long) toi_writer_buffer));
+      virt_to_page((unsigned long) page_state_head->buffer));
   if (result)
     return result;
 
@@ -1661,9 +1936,11 @@ static int toi_bio_read_header_init(void)
     return -ENOMEM;
   }
 
-  return toi_rw_header_chunk_noreadahead(READ, &toi_blockwriter_ops,
+  result = toi_rw_header_chunk_noreadahead(READ, &toi_blockwriter_ops,
       (char *) toi_orig_sig_page,
       PAGE_SIZE);
+
+  return result;
 }
 
 static int toi_bio_read_header_cleanup(void)

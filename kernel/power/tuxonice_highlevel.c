@@ -1373,6 +1373,8 @@ static struct toi_sysfs_data sysfs_params[] = {
   SYSFS_BIT("freezer_test", SYSFS_RW, &toi_bkd.toi_action,
       TOI_FREEZER_TEST, 0, 0),
   SYSFS_BIT("test_bio", SYSFS_RW, &toi_bkd.toi_action, TOI_TEST_BIO, 0, 0),
+  SYSFS_BIT("bio_mutex", SYSFS_RW, &toi_bkd.toi_action,
+      TOI_BIO_MUTEX, 0, 0),
   SYSFS_BIT("test_filter_speed", SYSFS_RW, &toi_bkd.toi_action,
       TOI_TEST_FILTER_SPEED, 0, 0),
   SYSFS_BIT("no_pageset2", SYSFS_RW, &toi_bkd.toi_action,

@@ -750,11 +750,13 @@ static int toi_end_of_stream(int writing, int section_barrier)
   int compare_offset = compare_chain ?
     compare_chain->saved_state[compare_to].offset : 0;
 
-  if (!section_barrier)
+  if (!section_barrier) {
     return 0;
+  }
 
-  if (!cur_chain)
+  if (!cur_chain) {
     return 1;
+  }
 
   if (cur_chain == compare_chain &&
       cur_chain->blocks.current_offset == compare_offset) {
@@ -821,23 +823,12 @@ int devices_of_same_priority(struct toi_bdev_info *this)
 }
 
 /**
- * toi_bio_rw_page - do i/o on the next disk page in the image
- * @writing: Whether reading or writing.
- * @page: Page to do i/o on.
- * @free_group: The group used in allocating the page
- *
- * Submit a page for reading or writing, possibly readahead.
- * Pass the group used in allocating the page as well, as it should
- * be freed on completion of the bio if we're writing the page.
- **/
-int toi_bio_rw_page(int writing, struct page *page,
-    int free_group)
+ * toi_bio_allocate_space.
+ */
+int toi_bio_allocate_page_space(struct toi_image_page_state *page_state, int writing)
 {
-  int result, bmap_shift;
-  struct toi_bdev_info *dev_info;
-  unsigned long offset;
-  struct block_device *bdev;
-  dev_t dev_t;
+  struct page *page;
+  int result;
 
   /*
    * Take the mutex while we are getting a location in which to store the
@@ -865,15 +856,14 @@ int toi_bio_rw_page(int writing, struct page *page,
     return -ENOSPC;
   }
 
-  dev_info = toi_writer_posn.current_chain;
-  offset = dev_info->blocks.current_offset;
-  bmap_shift = dev_info->bmap_shift;
-  dev_t = dev_info->dev_t;
-  bdev = dev_info->bdev;
+  page_state->dev_info = toi_writer_posn.current_chain;
+  page_state->offset = page_state->dev_info->blocks.current_offset <<
+    page_state->dev_info->bmap_shift;
 
   /* Ignore the result here - will check end of stream if come in again */
   go_next_page(writing, 1);
 
+  page = virt_to_page(page_state->buffer);
   lock_page(page);
 
   if (!writing) {
@@ -888,17 +878,41 @@ int toi_bio_rw_page(int writing, struct page *page,
     mutex_unlock(&toi_bio_order_mutex);
   }
 
-  toi_message(TOI_BIO, TOI_VERBOSE, 0,
-      "%s %x:%ld",
-      writing ? "Write" : "Read",
-      dev_t, offset);
+  return result;
+}
 
-  result = toi_do_io(writing, bdev, offset << bmap_shift, page, true, false,
-        free_group);
+/**
+ * toi_bio_rw_page - do i/o on the next disk page in the image
+ * @writing: Whether reading or writing.
+ * @page: Page to do i/o on.
+ * @free_group: The group used in allocating the page
+ *
+ * Submit a page for reading or writing, possibly readahead.
+ * Pass the group used in allocating the page as well, as it should
+ * be freed on completion of the bio if we're writing the page.
+ **/
+int toi_bio_rw_page(int writing, struct toi_image_page_state *page,
+    int free_group)
+{
+  int result;
+
+  toi_message(TOI_BIO, TOI_VERBOSE, 0,
+      "%s %d (%d-%d %px %px) [%d bytes] => %x:%ld",
+      writing ? "Write" : "Read", page->index,
+      page->index << PAGE_SHIFT, ((page->index + 1) << PAGE_SHIFT) - 1,
+      page->buffer, virt_to_page(page->buffer),
+      atomic_read(&page->bytes_written),
+      page->dev_info->dev_t, page->offset);
+
+  result = toi_do_io(writing, page->dev_info->bdev, page->offset,
+      virt_to_page(page->buffer), true, false, free_group);
 
   if (result)
     printk(KERN_ERR "toi_do_io returned %d.\n", result);
 
+  if (writing) {
+    toi_kfree(42, page, sizeof(struct toi_image_page_state));
+  }
   return result;
 }
 

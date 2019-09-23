@@ -9,6 +9,18 @@
  * tuxonice_bio.c, which contains low level io functions.
  */
 
+/* Not static, so that the allocators can setup and complete
+ * writing the header */
+struct toi_image_page_state {
+  int index;
+  char *buffer;
+  atomic_t bytes_written;
+  atomic_t doing_io;
+  struct toi_bdev_info *dev_info;
+  unsigned long offset;
+  struct toi_image_page_state *next;
+};
+
 /* Extent chains */
 void toi_extent_state_goto_start(void);
 void toi_extent_state_save(int slot);
@@ -19,7 +31,7 @@ int devices_of_same_priority(struct toi_bdev_info *this);
 int toi_register_storage_chain(struct toi_bdev_info *new);
 int toi_serialise_extent_chains(void);
 int toi_load_extent_chains(void);
-int toi_bio_rw_page(int writing, struct page *page, int free_group);
+int toi_bio_rw_page(int writing, struct toi_image_page_state *page, int free_group);
 int toi_bio_restore_original_signature(void);
 int toi_bio_devinfo_storage_needed(void);
 unsigned long get_headerblock(void);
@@ -100,3 +112,11 @@ struct toi_incremental_image_pointer {
 
 void toi_bio_store_inc_image_ptr(struct toi_incremental_image_pointer *ptr);
 void toi_bio_restore_inc_image_ptr(struct toi_incremental_image_pointer *ptr);
+struct toi_image_page_state *toi_rw_next_page(int writing);
+int toi_bio_allocate_page_space(struct toi_image_page_state *page_state, int writing);
+
+#if 1
+#define RW_PRINTK(fmt, args...) do { } while(0)
+#else
+#define RW_PRINTK(fmt, args...) printk(fmt, ##args)
+#endif

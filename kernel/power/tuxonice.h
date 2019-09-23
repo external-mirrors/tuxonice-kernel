@@ -76,6 +76,7 @@ enum {
   TOI_NO_READAHEAD,
   TOI_TRACE_DEBUG_ON,
   TOI_PLATFORM_MODE,
+  TOI_BIO_MUTEX,
 };
 
 extern unsigned long toi_bootflags_mask;
