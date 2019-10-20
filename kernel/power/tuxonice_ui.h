@@ -11,12 +11,15 @@ enum {
 
 enum {
   /* Userspace -> Kernel */
+  USERUI_MSG_READY = 0x10,
   USERUI_MSG_ABORT = 0x11,
   USERUI_MSG_SET_STATE = 0x12,
   USERUI_MSG_GET_STATE = 0x13,
   USERUI_MSG_GET_DEBUG_STATE = 0x14,
   USERUI_MSG_SET_DEBUG_STATE = 0x15,
+  USERUI_MSG_NOFREEZE_ME = 0x16,
   USERUI_MSG_SPACE = 0x18,
+  USERUI_MSG_GET_DEBUGGING = 0x19,
   USERUI_MSG_GET_POWERDOWN_METHOD = 0x1A,
   USERUI_MSG_SET_POWERDOWN_METHOD = 0x1B,
   USERUI_MSG_GET_LOGLEVEL = 0x1C,
@@ -26,7 +29,12 @@ enum {
   /* Kernel -> Userspace */
   USERUI_MSG_MESSAGE = 0x21,
   USERUI_MSG_PROGRESS = 0x22,
+  USERUI_MSG_CLEANUP = 0x24,
   USERUI_MSG_POST_ATOMIC_RESTORE = 0x25,
+  USERUI_MSG_KEYPRESS = 0x26,
+  USERUI_MSG_NOFREEZE_ACK = 0x27,
+  USERUI_MSG_IS_DEBUGGING = 0x28,
+  USERUI_MSG_START = 0x29,
 
   USERUI_MSG_MAX,
 };
@@ -43,20 +51,25 @@ struct ui_ops {
   void (*cond_pause) (int pause, char *message);
   void (*abort)(int result_code, const char *fmt, ...);
   void (*prepare)(void);
+  void (*start)(void);
   void (*cleanup)(void);
   void (*message)(u32 section, u32 level, u32 normally_logged,
       const char *fmt, ...);
 };
 
-extern struct ui_ops *toi_current_ui;
+extern int toi_update_status(u32 val, u32 max, char *fmt, ...);
 
-#define toi_update_status(val, max, fmt, args...) \
-  (toi_current_ui ? (toi_current_ui->update_status) (val, max, fmt, ##args) : \
-   max)
+#ifdef CONFIG_TOI_USERUI
+extern struct ui_ops *toi_current_ui;
 
 #define toi_prepare_console(void) \
   do { if (toi_current_ui) \
     (toi_current_ui->prepare)(); \
+  } while (0)
+
+#define toi_start_userui(void) \
+  do { if (toi_current_ui) \
+    (toi_current_ui->start)(); \
   } while (0)
 
 #define toi_cleanup_console(void) \
@@ -72,11 +85,6 @@ extern struct ui_ops *toi_current_ui;
     } \
   } while (0)
 
-#define toi_cond_pause(pause, message) \
-  do { if (toi_current_ui) \
-    (toi_current_ui->cond_pause)(pause, message); \
-  } while (0)
-
 #define toi_prepare_status(clear, fmt, args...) \
   do { if (toi_current_ui) \
     (toi_current_ui->prepare_status)(clear, fmt, ##args); \
@@ -90,8 +98,28 @@ extern struct ui_ops *toi_current_ui;
     toi_current_ui->message(sn, lev, log, fmt, ##a); \
   } while (0)
 
+extern int toi_register_ui_ops(struct ui_ops *this_ui);
+#else
+#define toi_current_ui ((struct ui_ops *) (0))
+#define toi_prepare_console() do { } while (0)
+#define toi_cleanup_console() do { } while (0)
+#define abort_hibernate(result, fmt, args...) do { printk(fmt, ##args); set_abort_result(result); } while (0)
+#define toi_prepare_status(clear, fmt, args...) do { } while (0)
+#define toi_message(sn, lev, log, fmt, args...) do { } while (0)
+#define toi_start_userui(void) do { } while(0)
+#endif
+
+#ifdef CONFIG_TOI_INTERACTIVE_DEBUGGING
+#define toi_cond_pause(pause, message) \
+  do { if (toi_current_ui) \
+    (toi_current_ui->cond_pause)(pause, message); \
+  } while (0)
+
+#else
+#define toi_cond_pause(pause, message) do { } while (0)
+#endif
+
 __exit void toi_ui_cleanup(void);
 extern int toi_ui_init(void);
 extern void toi_ui_exit(void);
-extern int toi_register_ui_ops(struct ui_ops *this_ui);
 extern void toi_remove_ui_ops(struct ui_ops *this_ui);

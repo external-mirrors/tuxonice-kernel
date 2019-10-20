@@ -96,9 +96,7 @@
 struct pagedir pagedir2 = {2};
 
 static mm_segment_t oldfs;
-static DEFINE_MUTEX(tuxonice_in_use);
 static int block_dump_save;
-static int tuxonice_nr_calls;
 
 int toi_trace_index;
 
@@ -143,146 +141,394 @@ static char *result_strings[] = {
   "Device Power Management Preparation failed",
 };
 
-/**
- * toi_finish_anything - cleanup after doing anything
- * @hibernate_or_resume:        Whether finishing a cycle or attempt at
- *                                resuming.
- *
- * This is our basic clean-up routine, matching start_anything below. We
- * call cleanup routines, drop module references and restore process fs and
- * cpus allowed masks, together with the global block_dump variable's value.
- **/
-void toi_finish_anything(int hibernate_or_resume)
-{
-  int flag;
+static int toi_hibernate_prepare(void);
+static int toi_hibernate_pre_snapshot(void);
+static int toi_hibernate_post_snapshot(bool *test);
+static void toi_hibernate_post_atomic_restore(void);
+static void toi_hibernate_post_atomic_cleanup(void);
+static int toi_hibernate_snapshot_test(void);
+static void toi_hibernate_cleanup(void);
+static int toi_resume_can_resume(void);
+static void toi_resume_cleanup(void);
+static int toi_load_image_prepare(void);
+static int toi_hibernate_pre_create_image(void);
+static void toi_hibernate_post_create_image(int error);
+static int toi_resume_pre_atomic_restore(void *saved_state);
+static void toi_failed_restore_cleanup(void);
+extern int toi_post_context_save(void);
+static void toi_remove_image(void);
+static void toi_free_image_page(void *addr, int clear_nosave_free);
+static void toi_resume_post_snapshot_restore(void);
 
-  toi_running = 0;
-  toi_fs_info_free_preload();
-  toi_cleanup_modules(hibernate_or_resume);
-  toi_put_modules();
-  if (hibernate_or_resume) {
-    block_dump = block_dump_save;
-    set_cpus_allowed_ptr(current, cpu_all_mask);
-    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
-      PM_POST_HIBERNATION : PM_POST_RESTORE;
-    __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
-    clear_toi_state(TOI_NOTIFIERS_PREPARE);
-    pm_restore_console();
-    toi_alloc_print_debug_stats();
-    atomic_inc(&snapshot_device_available);
-    if (hibernate_or_resume == SYSFS_HIBERNATE) {
-      unlock_system_sleep();
-    }
-    else {
-      mutex_unlock(&system_transition_mutex);
-    }
-    pm_autosleep_unlock();
-  }
+struct hibernation_steps toi_hibernation_steps = {
+        .name = "TuxOnIce",
+        .hibernate_prepare = toi_hibernate_prepare,
+        .hibernate_pre_snapshot = toi_hibernate_pre_snapshot,
+        .hibernate_post_snapshot = toi_hibernate_post_snapshot,
+        .hibernate_post_atomic_restore = toi_hibernate_post_atomic_restore,
+        .hibernate_post_atomic_cleanup = toi_hibernate_post_atomic_cleanup,
+        .hibernate_pre_create_image = toi_hibernate_pre_create_image,
+        .hibernate_post_create_image = toi_hibernate_post_create_image,
+        .hibernate_snapshot_test = toi_hibernate_snapshot_test,
+        .hibernate_cleanup = toi_hibernate_cleanup,
+        .resume_can_resume = toi_resume_can_resume,
+        .resume_cleanup = toi_resume_cleanup,
+        .load_image_prepare = toi_load_image_prepare,
+        .resume_pre_atomic_restore = toi_resume_pre_atomic_restore,
+        .resume_post_snapshot_restore = toi_resume_post_snapshot_restore,
+        .resume_failed_atomic_restore_cleanup = toi_failed_restore_cleanup,
+        .post_context_save = toi_post_context_save,
+        .remove_image = toi_remove_image,
+        .get_safe_page = toi_get_nonconflicting_page,
+	.free_image_page = toi_free_image_page,
+};
 
-  set_fs(oldfs);
-  mutex_unlock(&tuxonice_in_use);
-}
+static void map_ps2_pages(int enable);
+static void do_cleanup(int get_debug_info, int restarting);
 
-/**
- * toi_start_anything - basic initialisation for TuxOnIce
- * @toi_or_resume:        Whether starting a cycle or attempt at resuming.
- *
- * Our basic initialisation routine. Take references on modules, use the
- * kernel segment, recheck resume= if no active allocator is set, initialise
- * modules, save and reset block_dump and ensure we're running on CPU0.
- **/
-int toi_start_anything(int hibernate_or_resume)
-{
-  int error, flag;
-  mutex_lock(&tuxonice_in_use);
-
+static int toi_hibernate_prepare(void) {
   oldfs = get_fs();
   set_fs(KERNEL_DS);
 
   toi_trace_index = 0;
 
-  if (hibernate_or_resume) {
-    pm_autosleep_lock();
-    if (hibernate_or_resume == SYSFS_HIBERNATE) {
-      lock_system_sleep();
-    }
-    else {
-      mutex_lock_nested(&system_transition_mutex, SINGLE_DEPTH_NESTING);
-    }
+  pm_autosleep_lock();
 
-    if (!atomic_add_unless(&snapshot_device_available, -1, 0))
-      goto snapshotdevice_unavailable;
+  block_dump_save = block_dump;
 
-    pm_prepare_console();
+  toi_prepare_console();
 
-    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
-      PM_HIBERNATION_PREPARE : PM_RESTORE_PREPARE;
-
-    error = __pm_notifier_call_chain(flag, -1, &tuxonice_nr_calls);
-    if (error) {
-      tuxonice_nr_calls--;
-      goto notifier_chain_error;
-    }
-
-    toi_print_modules();
+  if (toi_initialise_modules_early(true)) {
+    printk("TuxOnIce: toi_initialise_modules_early failed!\n");
+    goto error;
   }
+
+  if (!toiActiveAllocator) {
+    printk("Attempting to parse resume device.");
+    toi_attempt_to_parse_resume_device(false);
+    if (!toiActiveAllocator) {
+      goto error;
+    }
+  }
+
+  if (toi_initialise_modules_late(true)) {
+    goto error;
+  }
+
+  // Ensure we don't lock up when writing the header due to asking
+  // external code to give us info about superblocks.
+  toi_fs_info_preload();
+
+  return 0;
+
+error:
+  toi_hibernate_cleanup();
+  return 1;
+}
+
+/**
+ * Pre atomic copy.
+ *
+ * Entry conditions: Processes are frozen, device hotplug is locked.
+ * Exit conditions: Return non zero to abort. Atomic copy is next.
+ */
+static int toi_hibernate_pre_snapshot(void) {
+  int result, retries = 0;
+
+  toi_start_userui();
+  toi_print_modules();
 
   if (toi_get_modules()) {
     printk(KERN_INFO "TuxOnIce: Get modules failed!\n");
     goto get_modules_error;
   }
 
-  if (hibernate_or_resume) {
-    block_dump_save = block_dump;
-    block_dump = 0;
-    set_cpus_allowed_ptr(current,
-        cpumask_of(cpumask_first(cpu_online_mask)));
+  block_dump_save = block_dump;
+  block_dump = 0;
+  set_cpus_allowed_ptr(current,
+      cpumask_of(cpumask_first(cpu_online_mask)));
+
+prepare:
+    result = do_toi_step(STEP_HIBERNATE_PREPARE_IMAGE);
+
+    if (result)
+      goto out;
+
+    if (test_action_state(TOI_FREEZER_TEST))
+      goto out_restore_gfp_mask;
+
+    map_ps2_pages(0);
+
+    toi_prepare_status(DONT_CLEAR_BAR, "Starting to save the image..");
+
+    toi_message(TOI_ANY_SECTION, TOI_LOW, 1,
+        " - Final values: %ld and %ld.",
+        pagedir1.size, pagedir2.size);
+
+    toi_cond_pause(1, "About to write pagedir2.");
+
+    result = write_pageset(&pagedir2);
+
+    map_ps2_pages(1);
+
+    if (result != -1 && !test_result_state(TOI_ABORTED)) {
+      toi_cond_pause(1, "About to copy pageset 1.");
+      toi_deactivate_storage(1);
+      return 0;
+    }
+
+    if (test_result_state(TOI_EXTRA_PAGES_ALLOW_TOO_SMALL)) {
+      if (retries < 2) {
+        do_cleanup(0, 1);
+        retries++;
+        clear_result_state(TOI_ABORTED);
+        extra_pd1_pages_allowance = extra_pd1_pages_used + 500;
+        printk(KERN_INFO "Automatically adjusting the extra"
+            " pages allowance to %ld and restarting.\n",
+            extra_pd1_pages_allowance);
+        pm_restore_gfp_mask();
+        goto prepare;
+      }
+
+      printk(KERN_INFO "Adjusted extra pages allowance twice and "
+          "still couldn't hibernate successfully. Giving up.");
+    }
+
+out_restore_gfp_mask:
+    pm_restore_gfp_mask();
+out:
+    do_cleanup(1, 0);
+
+  set_cpus_allowed_ptr(current, cpu_all_mask);
+  block_dump_save = block_dump;
+get_modules_error:
+  toi_put_modules();
+  return -EBUSY;
+}
+
+static void toi_resume_post_snapshot_restore() {
+  struct toi_boot_kernel_data *bkd;
+
+  toi_copyback_high();
+
+#ifdef CONFIG_KGDB
+  if (test_action_state(TOI_POST_RESUME_BREAKPOINT)) {
+    kgdb_breakpoint();
+  }
+#endif
+
+  bkd = (struct toi_boot_kernel_data *) boot_kernel_data_buffer;
+
+  toi_post_atomic_restore_modules(bkd);
+
+  if (toi_activate_storage(1))
+    panic("Failed to reactivate our storage.");
+
+  toi_cond_pause(1, "About to reload secondary pagedir.");
+
+  if (read_pageset2(0))
+    panic("Unable to successfully reread the page cache.");
+
+  /*
+   * If the user wants to sleep again after resuming from full-off,
+   * it's most likely to be in order to suspend to ram, so we'll
+   * do this check after loading pageset2, to give them the fastest
+   * wakeup when they are ready to use the computer again.
+   */
+  toi_check_resleep();
+}
+
+static void toi_hibernate_post_atomic_restore(void) {
+  memcpy((char *) &toi_bkd, (char *) boot_kernel_data_buffer, sizeof(struct toi_boot_kernel_data));
+}
+
+static void toi_hibernate_post_atomic_cleanup(void) {
+	pm_restore_gfp_mask();
+	do_cleanup(1, 0);
+	set_cpus_allowed_ptr(current, cpu_all_mask);
+	toi_put_modules();
+	set_fs(oldfs);
+}
+
+static int toi_hibernate_snapshot_test(void) {
+  return 0;
+}
+
+static void toi_hibernate_cleanup(void) {
+
+  toi_fs_info_free_preload();
+  toi_cleanup_modules(true);
+  toi_cleanup_console();
+  block_dump = block_dump_save;
+  pm_autosleep_unlock();
+  set_fs(oldfs);
+}
+
+static int toi_resume_can_resume(void) {
+  int result = -1;
+
+  set_toi_state(TOI_TRYING_TO_RESUME);
+
+  oldfs = get_fs();
+  set_fs(KERNEL_DS);
+
+  toi_trace_index = 0;
+
+  pm_autosleep_lock();
+
+  toi_print_modules();
+
+  if (toi_get_modules()) {
+    printk(KERN_INFO "TuxOnIce: Get modules failed!\n");
+    goto get_modules_error;
   }
 
-  if (toi_initialise_modules_early(hibernate_or_resume))
+  block_dump_save = block_dump;
+  block_dump = 0;
+  set_cpus_allowed_ptr(current,
+      cpumask_of(cpumask_first(cpu_online_mask)));
+
+  if (toi_initialise_modules_early(true))
     goto early_init_err;
 
   if (!toiActiveAllocator) {
-    toi_attempt_to_parse_resume_device(!hibernate_or_resume);
+    toi_attempt_to_parse_resume_device(0);
   }
 
-  if (!toi_initialise_modules_late(hibernate_or_resume)) {
+  if (toiActiveAllocator) {
+    result = toiActiveAllocator->image_exists(0);
+  }
+
+  if (result == 1 && !toi_initialise_modules_late(true)) {
+    // Ensure we don't lock up when writing the header due to asking
+    // external code to give us info about superblocks.
+    toi_fs_info_preload();
+    toi_prepare_console();
+    return 0;
+  }
+
+  toi_deactivate_storage(0);
+  toi_cleanup_modules(true);
+early_init_err:
+  set_cpus_allowed_ptr(current, cpu_all_mask);
+  block_dump_save = block_dump;
+get_modules_error:
+  toi_put_modules();
+  pm_autosleep_unlock();
+  set_fs(oldfs);
+  return -EBUSY;
+}
+
+static void toi_resume_cleanup(void) {
+  toi_fs_info_free_preload();
+  toi_cleanup_modules(true);
+  block_dump = block_dump_save;
+  set_cpus_allowed_ptr(current, cpu_all_mask);
+  toi_put_modules();
+  toi_alloc_print_debug_stats();
+  toi_cleanup_console();
+  pm_autosleep_unlock();
+  set_fs(oldfs);
+}
+
+static int toi_resume_pre_atomic_restore(void *saved_state) {
+  toi_prepare_status(DONT_CLEAR_BAR, "Atomic restore.");
+
+  memcpy(&toi_bkd.toi_nosave_commandline, saved_command_line,
+      strlen(saved_command_line));
+
+  toi_pre_atomic_restore_modules(&toi_bkd);
+
+  toi_prepare_status(DONT_CLEAR_BAR, "Doing atomic copy/restore.");
+
+  add_boot_kernel_data_pbe();
+
+  return 0;
+}
+
+static int toi_hibernate_pre_create_image(void) {
+  return 0;
+}
+
+static void toi_hibernate_post_create_image(int error) {
+}
+
+static void toi_failed_restore_cleanup(void) {
+}
+
+static void toi_remove_image(void) {
+
+	toi_attempt_to_parse_resume_device(true);
+
+	if (toiActiveAllocator) {
+		toiActiveAllocator->remove_image();
+	}
+}
+
+static void toi_free_image_page(void *addr, int clear_nosave_free) {
+  struct page *page;
+
+  BUG_ON(!virt_addr_valid(addr));
+  page = virt_to_page(addr);
+  toi__free_page(29, page);
+}
+
+/**
+ * toi_finish_anything - cleanup after doing anything
+ *
+ * This is our basic clean-up routine, matching start_anything below. We
+ * call cleanup routines, drop module references and restore process fs and
+ * cpus allowed masks, together with the global block_dump variable's value.
+ **/
+void toi_finish_anything(void)
+{
+  toi_fs_info_free_preload();
+  toi_cleanup_modules(false);
+  toi_put_modules();
+
+  set_fs(oldfs);
+}
+
+/**
+ * toi_start_anything - basic initialisation for TuxOnIce
+ *
+ * Our basic initialisation routine. Take references on modules, use the
+ * kernel segment, recheck resume= if no active allocator is set, initialise
+ * modules, save and reset block_dump and ensure we're running on CPU0.
+ **/
+int toi_start_anything(void)
+{
+  oldfs = get_fs();
+  set_fs(KERNEL_DS);
+
+  toi_trace_index = 0;
+
+  if (toi_get_modules()) {
+    printk(KERN_INFO "TuxOnIce: Get modules failed!\n");
+    goto init_err;
+  }
+
+  if (toi_initialise_modules_early(false))
+    goto init_err;
+
+  if (!toiActiveAllocator) {
+    toi_attempt_to_parse_resume_device(true);
+  }
+
+  if (!toi_initialise_modules_late(false)) {
     // Ensure we don't lock up when writing the header due to asking
     // external code to give us info about superblocks.
     toi_fs_info_preload();
 
-    toi_running = 1; /* For the swsusp code we use :< */
     return 0;
   }
 
-  toi_cleanup_modules(hibernate_or_resume);
-early_init_err:
-  if (hibernate_or_resume) {
-    block_dump_save = block_dump;
-    set_cpus_allowed_ptr(current, cpu_all_mask);
-  }
-get_modules_error:
+  toi_cleanup_modules(false);
+init_err:
   toi_put_modules();
-notifier_chain_error:
-  if (hibernate_or_resume) {
-    flag = (hibernate_or_resume == SYSFS_HIBERNATE) ?
-      PM_POST_HIBERNATION : PM_POST_RESTORE;
-    __pm_notifier_call_chain(flag, tuxonice_nr_calls, NULL);
-    pm_restore_console();
-    atomic_inc(&snapshot_device_available);
-  }
-snapshotdevice_unavailable:
-  if (hibernate_or_resume) {
-    if (hibernate_or_resume == SYSFS_HIBERNATE) {
-      unlock_system_sleep();
-    }
-    else {
-      mutex_unlock(&system_transition_mutex);
-    }
-    pm_autosleep_unlock();
-  }
+  unlock_system_sleep();
+  pm_autosleep_unlock();
   set_fs(oldfs);
-  mutex_unlock(&tuxonice_in_use);
   return -EBUSY;
 }
 
@@ -478,14 +724,9 @@ static void do_cleanup(int get_debug_info, int restarting)
     boot_kernel_data_buffer = 0;
   }
 
-  if (test_toi_state(TOI_DEVICE_HOTPLUG_LOCKED)) {
-    unlock_device_hotplug();
-    clear_toi_state(TOI_DEVICE_HOTPLUG_LOCKED);
-  }
-
   clear_toi_state(TOI_BOOT_KERNEL);
-  if (current->flags & PF_SUSPEND_TASK)
-    thaw_processes();
+  // if (current->flags & PF_SUSPEND_TASK)
+  //  thaw_processes();
 
   if (!restarting)
     toi_stop_other_threads();
@@ -517,9 +758,6 @@ static void do_cleanup(int get_debug_info, int restarting)
       printk(KERN_ERR "%s", buffer + (1023 * i));
     toi_free_page(20, (unsigned long) buffer);
   }
-
-  if (!restarting)
-    toi_cleanup_console();
 
   free_attention_list();
 
@@ -566,7 +804,8 @@ static int check_still_keeping_image(void)
  **/
 static int toi_init(int restarting)
 {
-  int result, i, j;
+  int i, j;
+  int __maybe_unused result;
 
   toi_result = 0;
 
@@ -584,18 +823,7 @@ static int toi_init(int restarting)
 
   mark_nosave_pages();
 
-  if (!restarting)
-    toi_prepare_console();
-
-  result = __pm_notifier_call_chain(PM_HIBERNATION_PREPARE, -1, &tuxonice_nr_calls);
-  if (result) {
-    set_result_state(TOI_NOTIFIERS_PREPARE_FAILED);
-    return 1;
-  }
-  set_toi_state(TOI_NOTIFIERS_PREPARE);
-
   if (!restarting) {
-    printk(KERN_ERR "Starting other threads.");
     toi_start_other_threads();
   }
 
@@ -678,12 +906,12 @@ static int do_post_image_write(void)
  **/
 static int __save_image(void)
 {
-  int temp_result, did_copy = 0;
+  int temp_result;
 
   toi_prepare_status(DONT_CLEAR_BAR, "Starting to save the image..");
 
   toi_message(TOI_ANY_SECTION, TOI_LOW, 1,
-      " - Final values: %d and %d.",
+      " - Final values: %ld and %ld.",
       pagedir1.size, pagedir2.size);
 
   toi_cond_pause(1, "About to write pagedir2.");
@@ -696,21 +924,26 @@ static int __save_image(void)
 
   toi_cond_pause(1, "About to copy pageset 1.");
 
-  if (test_result_state(TOI_ABORTED)) {
-    return 1;
-  }
-
   toi_deactivate_storage(1);
 
-  toi_prepare_status(DONT_CLEAR_BAR, "Doing atomic copy/restore.");
+  return test_result_state(TOI_ABORTED);
+}
 
-  in_suspend = 1;
+int toi_hibernate_post_snapshot(bool *test) {
+  int result;
+  struct toi_boot_kernel_data *bkd =
+    (struct toi_boot_kernel_data *) boot_kernel_data_buffer;
 
-  if (toi_go_atomic(PMSG_FREEZE, 1)) {
-    goto Failed;
-  }
+  /*
+   * The boot kernel's data may be larger (newer version) or
+   * smaller (older version) than ours. Copy the minimum
+   * of the two sizes, so that we don't overwrite valid values
+   * from pre-atomic copy.
+   */
 
-  temp_result = toi_hibernate();
+  memcpy(&toi_bkd, (char *) boot_kernel_data_buffer,
+      min_t(int, sizeof(struct toi_boot_kernel_data),
+        bkd->size));
 
 #ifdef CONFIG_KGDB
   if (test_action_state(TOI_POST_RESUME_BREAKPOINT)) {
@@ -718,34 +951,17 @@ static int __save_image(void)
   }
 #endif
 
-  if (!temp_result) {
-    did_copy = 1;
-  }
-
-  /* We return here at resume time too! */
-  toi_end_atomic(ATOMIC_ALL_STEPS, in_suspend, temp_result);
-
-Failed:
   if (toi_activate_storage(1))
     panic("Failed to reactivate our storage.");
 
-  /* Resume time? */
-  if (!in_suspend) {
-    copyback_post();
-    return 0;
-  }
-
   /* Nope. Hibernating. So, see if we can save the image... */
 
-  if (temp_result || test_result_state(TOI_ABORTED)) {
-    if (did_copy)
+  if (test_result_state(TOI_ABORTED)) {
       goto abort_reloading_pagedir_two;
-    else
-      return 1;
   }
 
-  toi_update_status(pagedir2.size, pagedir1.size + pagedir2.size,
-      NULL);
+  result =  pagedir1.size + pagedir2.size;
+  toi_update_status(pagedir2.size, result, NULL);
 
   if (test_result_state(TOI_ABORTED))
     goto abort_reloading_pagedir_two;
@@ -754,14 +970,15 @@ Failed:
 
   toi_message(TOI_ANY_SECTION, TOI_LOW, 1, "-- Writing pageset1");
 
-  temp_result = write_pageset(&pagedir1);
+  result = write_pageset(&pagedir1);
 
   /* We didn't overwrite any memory, so no reread needs to be done. */
   if (test_action_state(TOI_TEST_FILTER_SPEED) ||
-      test_action_state(TOI_TEST_BIO))
-    return 1;
+      test_action_state(TOI_TEST_BIO)) {
+    return 0;
+  }
 
-  if (temp_result == 1 || test_result_state(TOI_ABORTED))
+  if (result == 1 || test_result_state(TOI_ABORTED))
     goto abort_reloading_pagedir_two;
 
   toi_cond_pause(1, "About to write header.");
@@ -769,20 +986,23 @@ Failed:
   if (test_result_state(TOI_ABORTED))
     goto abort_reloading_pagedir_two;
 
-  temp_result = write_image_header();
+  result = write_image_header();
 
-  if (!temp_result && !test_result_state(TOI_ABORTED))
+  if (result || test_result_state(TOI_ABORTED))
     return 0;
 
+  // @TODO Power down.
+  result = do_toi_step(STEP_HIBERNATE_POWERDOWN);
+
 abort_reloading_pagedir_two:
-  temp_result = read_pageset2(1);
+  result = read_pageset2(1);
 
   /* If that failed, we're sunk. Panic! */
-  if (temp_result)
+  if (result)
     panic("Attempt to reload pagedir 2 while aborting "
         "a hibernate failed.");
 
-  return 1;
+  return result;
 }
 
 static void map_ps2_pages(int enable)
@@ -863,7 +1083,7 @@ int do_check_can_resume(void)
     return -1;
 
   if (!test_toi_state(TOI_RESUME_DEVICE_OK))
-    toi_attempt_to_parse_resume_device(1);
+    toi_attempt_to_parse_resume_device(0);
 
   if (toiActiveAllocator)
     result = toiActiveAllocator->image_exists(1);
@@ -903,7 +1123,7 @@ static int do_load_atomic_copy(void)
       !toi_attempt_to_parse_resume_device(0)) {
     /*
      * Without a usable storage device we can do nothing -
-     * even if noresume is given
+     * even if noresume is given.
      */
 
     if (!toiNumAllocators)
@@ -918,6 +1138,8 @@ static int do_load_atomic_copy(void)
     toi_deactivate_storage(0);
     return 1;
   }
+
+  toi_start_userui();
 
   if (allocate_bitmaps())
     return 1;
@@ -935,11 +1157,23 @@ static int do_load_atomic_copy(void)
   return 0;
 }
 
+static int toi_load_image_prepare(void) {
+  toi_start_other_threads();
+
+  if (!do_load_atomic_copy()) {
+    return 0;
+  }
+
+  do_cleanup(0, 0);
+  return 1;
+}
+
 /**
  * prepare_restore_load_alt_image - save & restore alt image variables
  *
  * Save and restore the pageset1 maps, when loading an alternate image.
  **/
+/**
 static void prepare_restore_load_alt_image(int prepare)
 {
   static struct memory_bitmap *pageset1_map_save, *pageset1_copy_map_save;
@@ -960,6 +1194,7 @@ static void prepare_restore_load_alt_image(int prepare)
     clear_toi_state(TOI_LOADING_ALT_IMAGE);
   }
 }
+*/
 
 /**
  * do_toi_step - perform a step in hibernating or resuming
@@ -981,14 +1216,8 @@ int do_toi_step(int step)
       return do_check_can_resume();
     case STEP_RESUME_LOAD_PS1:
       return do_load_atomic_copy();
-    case STEP_RESUME_DO_RESTORE:
-      /*
-       * If we succeed, this doesn't return.
-       * Instead, we return from do_save_image() in the
-       * hibernated kernel.
-       */
-      return toi_atomic_restore();
     case STEP_RESUME_ALT_IMAGE:
+       /*
       printk(KERN_INFO "Trying to resume alternate image.\n");
       in_suspend = 0;
       save_restore_alt_param(SAVE, NOQUIET);
@@ -1004,6 +1233,7 @@ int do_toi_step(int step)
 out:
       prepare_restore_load_alt_image(0);
       save_restore_alt_param(RESTORE, NOQUIET);
+     */
       break;
     case STEP_CLEANUP:
       do_cleanup(1, 0);
@@ -1014,140 +1244,6 @@ out:
   }
 
   return 0;
-}
-
-/* -- Functions for kickstarting a hibernate or resume --- */
-
-/**
- * toi_try_resume - try to do the steps in resuming
- *
- * Check if we have an image and if so try to resume. Clear the status
- * flags too.
- **/
-void toi_try_resume(void)
-{
-  set_toi_state(TOI_TRYING_TO_RESUME);
-  resume_attempted = 1;
-
-  toi_start_other_threads();
-
-  if (do_toi_step(STEP_RESUME_CAN_RESUME) &&
-      !do_toi_step(STEP_RESUME_LOAD_PS1))
-    do_toi_step(STEP_RESUME_DO_RESTORE);
-
-  toi_stop_other_threads();
-  do_cleanup(0, 0);
-
-  clear_toi_state(TOI_IGNORE_LOGLEVEL);
-  clear_toi_state(TOI_TRYING_TO_RESUME);
-  clear_toi_state(TOI_NOW_RESUMING);
-}
-
-/**
- * toi_sys_power_disk_try_resume - wrapper calling toi_try_resume
- *
- * Wrapper for when __toi_try_resume is called from swsusp resume path,
- * rather than from echo > /sys/power/tuxonice/do_resume.
- **/
-static void toi_sys_power_disk_try_resume(void)
-{
-  resume_attempted = 1;
-
-  /*
-   * There's a comment in kernel/power/disk.c that indicates
-   * we should be able to use mutex_lock_nested below. That
-   * doesn't seem to cut it, though, so let's just turn lockdep
-   * off for now.
-   */
-  lockdep_off();
-
-  if (toi_start_anything(SYSFS_RESUMING)) {
-    goto out;
-  }
-
-  toi_try_resume();
-
-  /*
-   * For initramfs, we have to clear the boot time
-   * flag after trying to resume
-   */
-  clear_toi_state(TOI_BOOT_TIME);
-
-  toi_finish_anything(SYSFS_RESUMING);
-out:
-  lockdep_on();
-}
-
-/**
- * toi_try_hibernate - try to start a hibernation cycle
- *
- * Start a hibernation cycle, coming in from either
- * echo > /sys/power/tuxonice/do_suspend
- *
- * or
- *
- * echo disk > /sys/power/state
- *
- * In the later case, we come in without pm_sem taken; in the
- * former, it has been taken.
- **/
-int toi_try_hibernate(void)
-{
-  int result = 0, sys_power_disk = 0, retries = 0;
-
-  if (!mutex_is_locked(&tuxonice_in_use)) {
-    /* Came in via /sys/power/disk */
-    if (toi_start_anything(SYSFS_HIBERNATING))
-      return -EBUSY;
-    sys_power_disk = 1;
-  }
-
-  if (test_toi_state(TOI_CLUSTER_MODE)) {
-    toi_initiate_cluster_hibernate();
-    goto out;
-  }
-
-prepare:
-  result = do_toi_step(STEP_HIBERNATE_PREPARE_IMAGE);
-
-  if (result)
-    goto out;
-
-  if (test_action_state(TOI_FREEZER_TEST))
-    goto out_restore_gfp_mask;
-
-  result = do_toi_step(STEP_HIBERNATE_SAVE_IMAGE);
-
-  if (test_result_state(TOI_EXTRA_PAGES_ALLOW_TOO_SMALL)) {
-    if (retries < 2) {
-      do_cleanup(0, 1);
-      retries++;
-      clear_result_state(TOI_ABORTED);
-      extra_pd1_pages_allowance = extra_pd1_pages_used + 500;
-      printk(KERN_INFO "Automatically adjusting the extra"
-          " pages allowance to %ld and restarting.\n",
-          extra_pd1_pages_allowance);
-      pm_restore_gfp_mask();
-      goto prepare;
-    }
-
-    printk(KERN_INFO "Adjusted extra pages allowance twice and "
-        "still couldn't hibernate successfully. Giving up.");
-  }
-
-  /* This code runs at resume time too! */
-  if (!result && in_suspend)
-    result = do_toi_step(STEP_HIBERNATE_POWERDOWN);
-
-out_restore_gfp_mask:
-  pm_restore_gfp_mask();
-out:
-  do_cleanup(1, 0);
-
-  if (sys_power_disk)
-    toi_finish_anything(SYSFS_HIBERNATING);
-
-  return result;
 }
 
 /*
@@ -1227,6 +1323,18 @@ int toi_launch_userspace_program(char *command, int channel_no,
   return retval;
 }
 
+/**
+ * Toggle whether images are written using TuxOnIce.
+ */
+static void toi_toggle_enabled(void) {
+  if (test_action_state(TOI_REPLACE_SWSUSP)) {
+    override_hibernation_steps(&toi_hibernation_steps);
+  }
+  else {
+    restore_hibernation_steps();
+  }
+}
+
 /*
  * This array contains entries that are automatically registered at
  * boot. Modules and the console code register their own entries separately.
@@ -1245,55 +1353,50 @@ static struct toi_sysfs_data sysfs_params[] = {
   SYSFS_CUSTOM("debug_info", SYSFS_READONLY, get_toi_debug_info, NULL, 0,
       NULL),
   SYSFS_BIT("ignore_rootfs", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_IGNORE_ROOTFS, 0),
+      TOI_IGNORE_ROOTFS, 0, 0),
   SYSFS_LONG("image_size_limit", SYSFS_RW, &image_size_limit, -2,
       INT_MAX, 0),
   SYSFS_UL("last_result", SYSFS_RW, &toi_result, 0, 0, 0),
   SYSFS_BIT("no_multithreaded_io", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_NO_MULTITHREADED_IO, 0),
+      TOI_NO_MULTITHREADED_IO, 0, 0),
   SYSFS_BIT("no_flusher_thread", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_NO_FLUSHER_THREAD, 0),
+      TOI_NO_FLUSHER_THREAD, 0, 0),
   SYSFS_BIT("full_pageset2", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_PAGESET2_FULL, 0),
-  SYSFS_BIT("reboot", SYSFS_RW, &toi_bkd.toi_action, TOI_REBOOT, 0),
+      TOI_PAGESET2_FULL, 0, 0),
+  SYSFS_BIT("reboot", SYSFS_RW, &toi_bkd.toi_action, TOI_REBOOT, 0, 0),
   SYSFS_BIT("replace_swsusp", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_REPLACE_SWSUSP, 0),
+      TOI_REPLACE_SWSUSP, 0, &toi_toggle_enabled),
   SYSFS_STRING("resume_commandline", SYSFS_RW,
       toi_bkd.toi_nosave_commandline, COMMAND_LINE_SIZE, 0,
       NULL),
   SYSFS_STRING("version", SYSFS_READONLY, TOI_CORE_VERSION, 0, 0, NULL),
   SYSFS_BIT("freezer_test", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_FREEZER_TEST, 0),
-  SYSFS_BIT("test_bio", SYSFS_RW, &toi_bkd.toi_action, TOI_TEST_BIO, 0),
+      TOI_FREEZER_TEST, 0, 0),
+  SYSFS_BIT("test_bio", SYSFS_RW, &toi_bkd.toi_action, TOI_TEST_BIO, 0, 0),
   SYSFS_BIT("test_filter_speed", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_TEST_FILTER_SPEED, 0),
+      TOI_TEST_FILTER_SPEED, 0, 0),
   SYSFS_BIT("no_pageset2", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_NO_PAGESET2, 0),
+      TOI_NO_PAGESET2, 0, 0),
   SYSFS_BIT("no_pageset2_if_unneeded", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_NO_PS2_IF_UNNEEDED, 0),
+      TOI_NO_PS2_IF_UNNEEDED, 0, 0),
   SYSFS_STRING("binary_signature", SYSFS_READONLY,
       tuxonice_signature, 9, 0, NULL),
   SYSFS_INT("max_workers", SYSFS_RW, &toi_max_workers, 0, NR_CPUS, 0,
       NULL),
 #ifdef CONFIG_KGDB
   SYSFS_BIT("post_resume_breakpoint", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_POST_RESUME_BREAKPOINT, 0),
+      TOI_POST_RESUME_BREAKPOINT, 0, 0),
 #endif
   SYSFS_BIT("no_readahead", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_NO_READAHEAD, 0),
+      TOI_NO_READAHEAD, 0, 0),
   SYSFS_BIT("trace_debug_on", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_TRACE_DEBUG_ON, 0),
+      TOI_TRACE_DEBUG_ON, 0, 0),
+  SYSFS_BIT("platform_mode", SYSFS_RW, &toi_bkd.toi_action,
+      TOI_PLATFORM_MODE, 0, 0),
 #ifdef CONFIG_TOI_KEEP_IMAGE
   SYSFS_BIT("keep_image", SYSFS_RW , &toi_bkd.toi_action, TOI_KEEP_IMAGE,
-      0),
+      0, 0),
 #endif
-};
-
-static struct toi_core_fns my_fns = {
-  .get_nonconflicting_page = __toi_get_nonconflicting_page,
-  .post_context_save = __toi_post_context_save,
-  .try_hibernate = toi_try_hibernate,
-  .try_resume = toi_sys_power_disk_try_resume,
 };
 
 /**
@@ -1317,13 +1420,14 @@ static __init int core_load(void)
     return 1;
   }
 
+
+  register_hibernation_implementation(&toi_hibernation_steps);
+
   if (toi_sysfs_init())
     return 1;
 
   for (i = 0; i < numfiles; i++)
     toi_register_sysfs_file(tuxonice_kobj, &sysfs_params[i]);
-
-  toi_core_fns = &my_fns;
 
   if (toi_alloc_init())
     return 1;

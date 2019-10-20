@@ -99,9 +99,11 @@ struct page *___toi_get_nonconflicting_page(int can_be_highmem)
   return page;
 }
 
-unsigned long __toi_get_nonconflicting_page(void)
+unsigned long toi_get_nonconflicting_page(gfp_t gfp_mask)
 {
-  struct page *page = ___toi_get_nonconflicting_page(0);
+  struct page *page;
+  page = ___toi_get_nonconflicting_page(0);
+
   return page ? (unsigned long) page_address(page) : 0;
 }
 
@@ -136,7 +138,7 @@ static struct pbe *get_next_pbe(struct page **page_ptr, struct pbe *this_pbe,
  **/
 int toi_get_pageset1_load_addresses(void)
 {
-  int pfn, highallocd = 0, lowallocd = 0;
+  int highallocd = 0, lowallocd = 0;
   int low_needed = pagedir1.size - get_highmem_size(pagedir1);
   int high_needed = get_highmem_size(pagedir1);
   int low_pages_for_highmem = 0;
@@ -145,7 +147,7 @@ int toi_get_pageset1_load_addresses(void)
               *low_pbe_page, *last_low_pbe_page = NULL;
   struct pbe **last_high_pbe_ptr = &restore_highmem_pblist,
              *this_high_pbe = NULL;
-  unsigned long orig_low_pfn, orig_high_pfn;
+  unsigned long load_low_pfn, load_high_pfn, pfn;
   int high_pbes_done = 0, low_pbes_done = 0;
   int low_direct = 0, high_direct = 0, result = 0, i;
   int high_page = 1, high_offset = 0, low_page = 1, low_offset = 0;
@@ -237,34 +239,33 @@ int toi_get_pageset1_load_addresses(void)
    * Now generate our pbes (which will be used for the atomic restore),
    * and free unneeded pages.
    */
+  memory_bm_position_reset(pageset1_map);
   memory_bm_position_reset(pageset1_copy_map);
-  for (pfn = memory_bm_next_pfn(pageset1_copy_map, 0); pfn != BM_END_OF_MAP;
-      pfn = memory_bm_next_pfn(pageset1_copy_map, 0)) {
+
+  for (pfn = memory_bm_next_pfn(pageset1_map, 0); pfn != BM_END_OF_MAP;
+      pfn = memory_bm_next_pfn(pageset1_map, 0)) {
     int is_high;
     page = pfn_to_page(pfn);
     is_high = PageHighMem(page);
 
-    if (PagePageset1(page))
-      continue;
-
     /* Nope. We're going to use this page. Add a pbe. */
     if (is_high || low_pages_for_highmem) {
-      struct page *orig_page;
+      struct page *load_page;
       high_pbes_done++;
       if (!is_high)
         low_pages_for_highmem--;
       do {
-        orig_high_pfn = memory_bm_next_pfn(pageset1_map, 0);
-        BUG_ON(orig_high_pfn == BM_END_OF_MAP);
-        orig_page = pfn_to_page(orig_high_pfn);
-      } while (!PageHighMem(orig_page) ||
-          PagePageset1Copy(orig_page));
+        load_high_pfn = memory_bm_next_pfn(pageset1_copy_map, 0);
+        BUG_ON(load_high_pfn == BM_END_OF_MAP);
+        load_page = pfn_to_page(load_high_pfn);
+      } while (!PageHighMem(load_page) ||
+          PagePageset1(load_page));
 
-      this_high_pbe->orig_address = (void *) orig_high_pfn;
-      this_high_pbe->address = page;
+      this_high_pbe->address = (void *) load_high_pfn;
+      this_high_pbe->orig_address = page;
       this_high_pbe->next = NULL;
-      toi_message(TOI_PAGEDIR, TOI_VERBOSE, 0, "High pbe %d/%d: %p(%d)=>%p",
-          high_page, high_offset, page, orig_high_pfn, orig_page);
+      toi_message(TOI_PAGEDIR, TOI_VERBOSE, 0, "High pbe %d/%d: %px(%ld)=>%px",
+          high_page, high_offset, page, load_high_pfn, load_page);
       if (last_high_pbe_page != high_pbe_page) {
         *last_high_pbe_ptr =
           (struct pbe *) high_pbe_page;
@@ -285,26 +286,37 @@ int toi_get_pageset1_load_addresses(void)
       if (IS_ERR(this_high_pbe)) {
         printk(KERN_INFO
             "This high pbe is an error.\n");
-        return -ENOMEM;
+        result = -ENOMEM;
+        break;
       }
     } else {
-      struct page *orig_page;
+      struct page *load_page;
       low_pbes_done++;
-      do {
-        orig_low_pfn = memory_bm_next_pfn(pageset1_map, 0);
-        BUG_ON(orig_low_pfn == BM_END_OF_MAP);
-        orig_page = pfn_to_online_page(orig_low_pfn);
-        BUG_ON(!orig_page);
-      } while (PageHighMem(orig_page) ||
-          PagePageset1Copy(orig_page));
+      if (PagePageset1Copy(page)) {
+        load_low_pfn = pfn;
+        this_low_pbe->address = page_address(page);
+      }
+      else {
+        do {
+          load_low_pfn = memory_bm_next_pfn(pageset1_copy_map, 0);
+          BUG_ON(load_low_pfn == BM_END_OF_MAP);
+          load_page = pfn_to_online_page(load_low_pfn);
+          BUG_ON(!load_page);
+        } while (PageHighMem(load_page) ||
+            PagePageset1(load_page));
+        this_low_pbe->address = page_address(load_page);
+      }
 
-      this_low_pbe->orig_address = page_address(orig_page);
-      this_low_pbe->address = page_address(page);
+      this_low_pbe->orig_address = page_address(page);
       this_low_pbe->next = NULL;
-      toi_message(TOI_PAGEDIR, TOI_VERBOSE, 0, "Low pbe %d/%d: %p(%d)=>%p",
-          low_page, low_offset, this_low_pbe->orig_address,
-          orig_low_pfn, this_low_pbe->address);
-      TOI_TRACE_DEBUG(orig_low_pfn, "LoadAddresses (%d/%d): %p=>%p", low_page, low_offset, this_low_pbe->orig_address, this_low_pbe->address);
+      toi_message(TOI_PAGEDIR, TOI_VERBOSE, 0, "Low pbe %d/%d: %px(%ld)=>%px(%ld),%s,%s",
+          low_page, low_offset,
+          this_low_pbe->address, load_low_pfn,
+          this_low_pbe->orig_address, pfn,
+          PagePageset1(page) ? "DEST" : "",
+          PagePageset1Copy(page) ? "SRC" : ""
+          );
+      TOI_TRACE_DEBUG(pfn, "LoadAddresses (%d/%d): %px=>%px", low_page, low_offset, this_low_pbe->orig_address, this_low_pbe->address);
       *last_low_pbe_ptr = this_low_pbe;
       last_low_pbe_ptr = &this_low_pbe->next;
       this_low_pbe = get_next_pbe(&low_pbe_page,
@@ -321,11 +333,13 @@ int toi_get_pageset1_load_addresses(void)
         low_offset++;
       if (IS_ERR(this_low_pbe)) {
         printk(KERN_INFO "this_low_pbe is an error.\n");
-        return -ENOMEM;
+        result = -ENOMEM;
+        break;
       }
     }
   }
 
+out:
   if (high_pbe_page)
     kunmap(high_pbe_page);
 
@@ -336,24 +350,24 @@ int toi_get_pageset1_load_addresses(void)
   }
 
   free_conflicting_pages();
-
-out:
+  toi_alloc_print_debug_stats();
   return result;
 }
 
 int add_boot_kernel_data_pbe(void)
 {
-  this_low_pbe->address = (char *) __toi_get_nonconflicting_page();
+  this_low_pbe->address = (char *) toi_get_nonconflicting_page(0);
   if (!this_low_pbe->address) {
     printk(KERN_INFO "Failed to get bkd atomic restore buffer.");
     return -ENOMEM;
   }
 
-  toi_bkd.size = sizeof(toi_bkd);
-  memcpy(this_low_pbe->address, &toi_bkd, sizeof(toi_bkd));
-
-  *last_low_pbe_ptr = this_low_pbe;
   this_low_pbe->orig_address = page_address(pfn_to_page(orig_boot_kernel_data_buffer_pfn));
   this_low_pbe->next = NULL;
+
+  toi_bkd.size = sizeof(toi_bkd);
+  memcpy((char *) this_low_pbe->address, &toi_bkd, sizeof(toi_bkd));
+
+  *last_low_pbe_ptr = this_low_pbe;
   return 0;
 }

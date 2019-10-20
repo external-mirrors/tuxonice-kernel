@@ -35,7 +35,25 @@
 #include "tuxonice_builtin.h"
 
 static char local_printf_buf[1024];        /* Same as printk - should be safe */
+
+#ifdef CONFIG_TOI_USERUI
 struct ui_ops *toi_current_ui;
+#endif
+
+int toi_update_status(u32 val, u32 max, char *fmt, ... )
+{
+  int result = 0;
+#ifdef CONFIG_TOI_USERUI
+  if (toi_current_ui) {
+    va_list args;
+
+    va_start( args, fmt);
+    result = toi_current_ui->update_status(val, max, fmt, args);
+    va_end(args);
+  }
+#endif
+  return result;
+}
 
 /**
  * toi_wait_for_keypress - Wait for keypress via userui or /dev/console.
@@ -197,7 +215,7 @@ static struct toi_sysfs_data sysfs_params[] = {
   SYSFS_UL("debug_sections", SYSFS_RW, &toi_bkd.toi_debug_state, 0,
       1 << 30, 0),
   SYSFS_BIT("log_everything", SYSFS_RW, &toi_bkd.toi_action, TOI_LOGALL,
-      0)
+      0, 0)
 #endif
 };
 
@@ -211,6 +229,7 @@ static struct toi_module_ops userui_ops = {
     sizeof(struct toi_sysfs_data),
 };
 
+#ifdef CONFIG_TOI_USERUI
 int toi_register_ui_ops(struct ui_ops *this_ui)
 {
   if (toi_current_ui) {
@@ -231,6 +250,7 @@ void toi_remove_ui_ops(struct ui_ops *this_ui)
 
   toi_current_ui = NULL;
 }
+#endif
 
 /* toi_console_sysfs_init
  * Description: Boot time initialisation for user interface.

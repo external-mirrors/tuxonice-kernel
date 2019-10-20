@@ -42,17 +42,13 @@ enum {
   TOI_SYNC
 };
 
-enum {
-  TOI_VIRT,
-  TOI_PAGE,
-};
+#define TOI_BUF_COMPRESS 1
+#define TOI_BUF_DEDUP 2
 
-#define TOI_MAP(type, addr) \
-  (type == TOI_PAGE ? kmap(addr) : addr)
+#define TOI_MAP(addr) kmap(addr)
 
-#define TOI_UNMAP(type, addr) \
+#define TOI_UNMAP(addr) \
   do { \
-    if (type == TOI_PAGE) \
     kunmap(addr); \
   } while(0)
 
@@ -120,9 +116,9 @@ struct toi_module_ops {
    */
   int (*rw_init) (int rw, int stream_number);
   int (*rw_cleanup) (int rw);
-  int (*write_page) (unsigned long index, int buf_type, void *buf,
-      unsigned int buf_size);
-  int (*read_page) (unsigned long *index, int buf_type, void *buf,
+  int (*write_page) (unsigned long index, unsigned int *buf_type, void *buf,
+      unsigned int *buf_size);
+  int (*read_page) (unsigned long *index, unsigned int *buf_type, void *buf,
       unsigned int *buf_size);
   int (*io_flusher) (int rw);
 

@@ -1017,6 +1017,13 @@ blk_qc_t generic_make_request(struct bio *bio)
 	struct bio_list bio_list_on_stack[2];
 	blk_qc_t ret = BLK_QC_T_NONE;
 
+	if (unlikely(trap_non_toi_io && !bio_flagged(bio, BIO_TOI))) {
+                dump_stack();
+                while(trap_non_toi_io) {
+                        ssleep(1);
+                }
+        }
+
 	if (!generic_make_request_checks(bio))
 		goto out;
 
@@ -1145,13 +1152,6 @@ blk_qc_t submit_bio(struct bio *bio)
 	bool workingset_read = false;
 	unsigned long pflags;
 	blk_qc_t ret;
-
-	if (unlikely(trap_non_toi_io && !bio_flagged(bio, BIO_TOI))) {
-                dump_stack();
-                while(trap_non_toi_io) {
-                        ssleep(1);
-                }
-        }
 
 	if (blkcg_punt_bio_submit(bio))
 		return BLK_QC_T_NONE;

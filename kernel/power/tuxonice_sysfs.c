@@ -26,11 +26,6 @@ static struct toi_sysfs_data sysfs_params[];
 
 #define to_sysfs_data(_attr) container_of(_attr, struct toi_sysfs_data, attr)
 
-static void toi_main_wrapper(void)
-{
-  toi_try_hibernate();
-}
-
 static ssize_t toi_attr_show(struct kobject *kobj, struct attribute *attr,
     char *page)
 {
@@ -38,7 +33,7 @@ static ssize_t toi_attr_show(struct kobject *kobj, struct attribute *attr,
   int len = 0;
   int full_prep = sysfs_data->flags & SYSFS_NEEDS_SM_FOR_READ;
 
-  if (full_prep && toi_start_anything(0))
+  if (full_prep && toi_start_anything())
     return -EBUSY;
 
   if (sysfs_data->flags & SYSFS_NEEDS_SM_FOR_READ)
@@ -77,7 +72,7 @@ static ssize_t toi_attr_show(struct kobject *kobj, struct attribute *attr,
     toi_cleanup_usm();
 
   if (full_prep)
-    toi_finish_anything(0);
+    toi_finish_anything();
 
   return len;
 }
@@ -95,7 +90,7 @@ static ssize_t toi_attr_store(struct kobject *kobj, struct attribute *attr,
   int assigned_temp_buffer = 0, result = count;
   struct toi_sysfs_data *sysfs_data = to_sysfs_data(attr);
 
-  if (toi_start_anything((sysfs_data->flags & SYSFS_HIBERNATE_OR_RESUME)))
+  if (toi_start_anything())
     return -EBUSY;
 
   ((char *) my_buf)[count] = 0;
@@ -195,7 +190,7 @@ static ssize_t toi_attr_store(struct kobject *kobj, struct attribute *attr,
   if (sysfs_data->flags & SYSFS_NEEDS_SM_FOR_WRITE)
     toi_cleanup_usm();
 
-  toi_finish_anything(sysfs_data->flags & SYSFS_HIBERNATE_OR_RESUME);
+  toi_finish_anything();
 
   return result;
 }
@@ -210,19 +205,6 @@ static struct kobj_type toi_ktype = {
 };
 
 struct kobject *tuxonice_kobj;
-
-/* Non-module sysfs entries.
- *
- * This array contains entries that are automatically registered at
- * boot. Modules and the console code register their own entries separately.
- */
-
-static struct toi_sysfs_data sysfs_params[] = {
-  SYSFS_CUSTOM("do_hibernate", SYSFS_WRITEONLY, NULL, NULL,
-      SYSFS_HIBERNATING, toi_main_wrapper),
-  SYSFS_CUSTOM("do_resume", SYSFS_WRITEONLY, NULL, NULL,
-      SYSFS_RESUMING, toi_try_resume)
-};
 
 void remove_toi_sysdir(struct kobject *kobj)
 {
@@ -284,14 +266,8 @@ void toi_unregister_sysfs_file(struct kobject *kobj,
 
 void toi_cleanup_sysfs(void)
 {
-  int i,
-      numfiles = sizeof(sysfs_params) / sizeof(struct toi_sysfs_data);
-
   if (!toi_sysfs_initialised)
     return;
-
-  for (i = 0; i < numfiles; i++)
-    toi_unregister_sysfs_file(tuxonice_kobj, &sysfs_params[i]);
 
   kobject_put(tuxonice_kobj);
   toi_sysfs_initialised = 0;
@@ -304,9 +280,6 @@ void toi_cleanup_sysfs(void)
 
 static void toi_initialise_sysfs(void)
 {
-  int i;
-  int numfiles = sizeof(sysfs_params) / sizeof(struct toi_sysfs_data);
-
   if (toi_sysfs_initialised)
     return;
 
@@ -316,9 +289,6 @@ static void toi_initialise_sysfs(void)
     return;
 
   toi_sysfs_initialised = 1;
-
-  for (i = 0; i < numfiles; i++)
-    toi_register_sysfs_file(tuxonice_kobj, &sysfs_params[i]);
 }
 
 int toi_sysfs_init(void)

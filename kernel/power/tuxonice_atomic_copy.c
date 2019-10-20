@@ -32,8 +32,6 @@
 
 unsigned long extra_pd1_pages_used;
 
-extern __weak int arch_resume_nosmt(void);
-
 /**
  * free_pbe_list - free page backup entries used by the atomic copy code.
  * @list:        List to free.
@@ -42,7 +40,7 @@ extern __weak int arch_resume_nosmt(void);
  * Normally, this function isn't used. If, however, we need to abort before
  * doing the atomic copy, we use this to free the pbes previously allocated.
  **/
-static void free_pbe_list(struct pbe **list, int highmem)
+void toi_free_pbe_list(struct pbe **list, int highmem)
 {
   while (*list) {
     int i;
@@ -80,41 +78,6 @@ static void free_pbe_list(struct pbe **list, int highmem)
     toi__free_page(29, page);
     *list = (struct pbe *) next_page;
   };
-}
-
-/**
- * copyback_post - post atomic-restore actions
- *
- * After doing the atomic restore, we have a few more things to do:
- *        1) We want to retain some values across the restore, so we now copy
- *        these from the nosave variables to the normal ones.
- *        2) Set the status flags.
- *        3) Resume devices.
- *        4) Tell userui so it can redraw & restore settings.
- *        5) Reread the page cache.
- **/
-void copyback_post(void)
-{
-  struct toi_boot_kernel_data *bkd =
-    (struct toi_boot_kernel_data *) boot_kernel_data_buffer;
-
-  if (toi_activate_storage(1))
-    panic("Failed to reactivate our storage.");
-
-  toi_post_atomic_restore_modules(bkd);
-
-  toi_cond_pause(1, "About to reload secondary pagedir.");
-
-  if (read_pageset2(0))
-    panic("Unable to successfully reread the page cache.");
-
-  /*
-   * If the user wants to sleep again after resuming from full-off,
-   * it's most likely to be in order to suspend to ram, so we'll
-   * do this check after loading pageset2, to give them the fastest
-   * wakeup when they are ready to use the computer again.
-   */
-  toi_check_resleep();
 }
 
 /**
@@ -189,14 +152,14 @@ void toi_copy_pageset1(void)
 }
 
 /**
- * __toi_post_context_save - steps after saving the cpu context
+ * toi_post_context_save - steps after saving the cpu context
  *
  * Steps taken after saving the CPU state to make the actual
  * atomic copy.
  *
  * Called from swsusp_save in snapshot.c via toi_post_context_save.
  **/
-int __toi_post_context_save(void)
+int toi_post_context_save(void)
 {
   unsigned long old_ps1_size = pagedir1.size;
 
@@ -232,7 +195,7 @@ int __toi_post_context_save(void)
     printk(KERN_INFO "However it looks like there's enough"
         " free ram and storage to handle this, so "
         " continuing anyway.");
-    /* 
+    /*
      * What if try_allocate_extra_memory above calls
      * toi_allocate_extra_pagedir_memory and it allocs a new
      * slab page via toi_kzalloc which should be in ps1? So...
@@ -245,233 +208,4 @@ int __toi_post_context_save(void)
     toi_copy_pageset1();
 
   return 0;
-}
-
-/**
- * toi_hibernate - high level code for doing the atomic copy
- *
- * High-level code which prepares to do the atomic copy. Loosely based
- * on the swsusp version, but with the following twists:
- *        - We set toi_running so the swsusp code uses our code paths.
- *        - We give better feedback regarding what goes wrong if there is a
- *          problem.
- *        - We use an extra function to call the assembly, just in case this code
- *          is in a module (return address).
- **/
-int toi_hibernate(void)
-{
-  int error;
-
-  error = toi_lowlevel_builtin();
-
-  if (!error) {
-    struct toi_boot_kernel_data *bkd =
-      (struct toi_boot_kernel_data *) boot_kernel_data_buffer;
-
-    /*
-     * The boot kernel's data may be larger (newer version) or
-     * smaller (older version) than ours. Copy the minimum
-     * of the two sizes, so that we don't overwrite valid values
-     * from pre-atomic copy.
-     */
-
-    memcpy(&toi_bkd, (char *) boot_kernel_data_buffer,
-        min_t(int, sizeof(struct toi_boot_kernel_data),
-          bkd->size));
-  }
-
-  return error;
-}
-
-/**
- * toi_atomic_restore - prepare to do the atomic restore
- *
- * Get ready to do the atomic restore. This part gets us into the same
- * state we are in prior to do calling do_toi_lowlevel while
- * hibernating: hot-unplugging secondary cpus and freeze processes,
- * before starting the thread that will do the restore.
- **/
-int toi_atomic_restore(void)
-{
-  int error;
-
-  toi_prepare_status(DONT_CLEAR_BAR,        "Atomic restore.");
-
-  memcpy(&toi_bkd.toi_nosave_commandline, saved_command_line,
-      strlen(saved_command_line));
-
-  toi_pre_atomic_restore_modules(&toi_bkd);
-
-  if (add_boot_kernel_data_pbe())
-    goto Failed;
-
-  toi_prepare_status(DONT_CLEAR_BAR, "Doing atomic copy/restore.");
-
-  if (toi_go_atomic(PMSG_QUIESCE, 0))
-    goto Failed;
-
-  /* We'll ignore saved state, but this gets preempt count (etc) right */
-  save_processor_state();
-
-  error = swsusp_arch_resume();
-  /*
-   * Code below is only ever reached in case of failure. Otherwise
-   * execution continues at place where swsusp_arch_suspend was called.
-   *
-   * We don't know whether it's safe to continue (this shouldn't happen),
-   * so lets err on the side of caution.
-   */
-  BUG();
-
-Failed:
-  free_pbe_list(&restore_pblist, 0);
-#ifdef CONFIG_HIGHMEM
-  free_pbe_list(&restore_highmem_pblist, 1);
-#endif
-  return 1;
-}
-
-/**
- * toi_go_atomic - do the actual atomic copy/restore
- * @state:           The state to use for dpm_suspend_start & power_down calls.
- * @suspend_time:  Whether we're suspending or resuming.
- **/
-int toi_go_atomic(pm_message_t state, int suspend_time)
-{
-  if (suspend_time) {
-    pm_suspend_clear_flags();
-    if (platform_begin(0)) {
-      set_abort_result(TOI_PLATFORM_PREP_FAILED);
-      toi_end_atomic(ATOMIC_STEP_PLATFORM_END, suspend_time, 3);
-      return 1;
-    }
-
-    if (dpm_prepare(PMSG_FREEZE)) {
-      set_abort_result(TOI_DPM_PREPARE_FAILED);
-      dpm_complete(PMSG_RECOVER);
-      toi_end_atomic(ATOMIC_STEP_PLATFORM_END, suspend_time, 3);
-      return 1;
-    }
-  } else {
-    pm_prepare_console();
-  }
-
-  suspend_console();
-  pm_restrict_gfp_mask();
-
-  if (suspend_time) {
-    if (dpm_suspend(state)) {
-      set_abort_result(TOI_DPM_SUSPEND_FAILED);
-      toi_end_atomic(ATOMIC_STEP_DEVICE_RESUME, suspend_time, 3);
-      return 1;
-    }
-  } else {
-    if (dpm_suspend_start(state)) {
-      set_abort_result(TOI_DPM_SUSPEND_FAILED);
-      toi_end_atomic(ATOMIC_STEP_DEVICE_RESUME, suspend_time, 3);
-      return 1;
-    }
-  }
-
-  /* At this point, dpm_suspend_start() has been called, but *not*
-   * dpm_suspend_noirq(). We *must* dpm_suspend_noirq() now.
-   * Otherwise, drivers for some devices (e.g. interrupt controllers)
-   * become desynchronized with the actual state of the hardware
-   * at resume time, and evil weirdness ensues.
-   */
-
-  if (dpm_suspend_end(state)) {
-    set_abort_result(TOI_DEVICE_REFUSED);
-    toi_end_atomic(ATOMIC_STEP_DEVICE_RESUME, suspend_time, 1);
-    return 1;
-  }
-
-  if (suspend_time) {
-    if (platform_pre_snapshot(0))
-      set_abort_result(TOI_PRE_SNAPSHOT_FAILED);
-  } else {
-    if (platform_pre_restore(0))
-      set_abort_result(TOI_PRE_RESTORE_FAILED);
-  }
-
-  if (test_result_state(TOI_ABORTED)) {
-    toi_end_atomic(ATOMIC_STEP_PLATFORM_FINISH, suspend_time, 1);
-    return 1;
-  }
-
-  if ((suspend_time && disable_nonboot_cpus()) ||
-      (!suspend_time && hibernate_resume_nonboot_cpu_disable())) {
-    set_abort_result(TOI_CPU_HOTPLUG_FAILED);
-    toi_end_atomic(ATOMIC_STEP_CPU_HOTPLUG,
-        suspend_time, 1);
-    return 1;
-  }
-
-  local_irq_disable();
-  system_state = SYSTEM_SUSPEND;
-
-  if (syscore_suspend()) {
-    set_abort_result(TOI_SYSCORE_REFUSED);
-    toi_end_atomic(ATOMIC_STEP_IRQS, suspend_time, 1);
-    return 1;
-  }
-
-  if (suspend_time && pm_wakeup_pending()) {
-    set_abort_result(TOI_WAKEUP_EVENT);
-    toi_end_atomic(ATOMIC_STEP_SYSCORE_RESUME, suspend_time, 1);
-    return 1;
-  }
-  return 0;
-}
-
-/**
- * toi_end_atomic - post atomic copy/restore routines
- * @stage:                What step to start at.
- * @suspend_time:        Whether we're suspending or resuming.
- * @error:                Whether we're recovering from an error.
- **/
-void toi_end_atomic(int stage, int suspend_time, int error)
-{
-  pm_message_t msg = suspend_time ? (error ? PMSG_RECOVER : PMSG_THAW) :
-    PMSG_RESTORE;
-
-  switch (stage) {
-    case ATOMIC_ALL_STEPS:
-      platform_leave(0);
-    case ATOMIC_STEP_SYSCORE_RESUME:
-      if (suspend_time && error) {
-        touch_softlockup_watchdog();
-      }
-      syscore_resume();
-    case ATOMIC_STEP_IRQS:
-      system_state = SYSTEM_RUNNING;
-      local_irq_enable();
-    case ATOMIC_STEP_CPU_HOTPLUG:
-      enable_nonboot_cpus();
-      if (!suspend_time) {
-        arch_resume_nosmt();
-      }
-    case ATOMIC_STEP_PLATFORM_FINISH:
-      if (!suspend_time && (error & 2)) {
-        platform_restore_cleanup(0);
-      } else {
-        platform_finish(0);
-      }
-      dpm_resume_start(msg);
-    case ATOMIC_STEP_DEVICE_RESUME:
-      if (suspend_time && (error & 2)) {
-        platform_recover(0);
-      }
-      dpm_resume(msg);
-      if (error || !toi_in_suspend()) {
-        pm_restore_gfp_mask();
-      }
-      resume_console();
-    case ATOMIC_STEP_DPM_COMPLETE:
-      dpm_complete(msg);
-    case ATOMIC_STEP_PLATFORM_END:
-      platform_end(0);
-
-      toi_prepare_status(DONT_CLEAR_BAR, "Post atomic.");
-  }
 }

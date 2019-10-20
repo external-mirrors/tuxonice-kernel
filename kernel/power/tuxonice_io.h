@@ -70,3 +70,7 @@ extern int toi_bio_queue_flusher_should_finish;
 int fs_info_space_needed(int reset);
 
 extern int toi_max_workers;
+extern struct pbe *pbe_from_orig_page(struct page *orig_page, int is_high);
+
+#define TOI_BUF_DEDUPED (1 << 0)
+#define TOI_BUF_COMPRESSED (1 << 1)

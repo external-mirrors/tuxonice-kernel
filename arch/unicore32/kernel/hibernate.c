@@ -48,7 +48,7 @@ static pmd_t *resume_one_md_table_init(pgd_t *pgd)
 static pte_t *resume_one_page_table_init(pmd_t *pmd)
 {
 	if (pmd_none(*pmd)) {
-		pte_t *page_table = (pte_t *)get_safe_page(GFP_ATOMIC);
+		pte_t *page_table = (pte_t *)active_steps->get_safe_page(GFP_ATOMIC);
 		if (!page_table)
 			return NULL;
 
@@ -121,7 +121,7 @@ int swsusp_arch_resume(void)
 {
 	int error;
 
-	resume_pg_dir = (pgd_t *)get_safe_page(GFP_ATOMIC);
+	resume_pg_dir = (pgd_t *)active_steps->get_safe_page(GFP_ATOMIC);
 	if (!resume_pg_dir)
 		return -ENOMEM;
 

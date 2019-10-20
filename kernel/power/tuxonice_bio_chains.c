@@ -200,7 +200,7 @@ void toi_extent_state_goto_start(void)
 
   while (this) {
     toi_message(TOI_BIO, TOI_VERBOSE, 0,
-        "Setting current extent to %p.", this->blocks.first);
+        "Setting current extent to %px.", this->blocks.first);
     this->blocks.current_extent = this->blocks.first;
     if (this->blocks.current_extent) {
       toi_message(TOI_BIO, TOI_VERBOSE, 0,
@@ -213,7 +213,7 @@ void toi_extent_state_goto_start(void)
     this = this->next;
   }
 
-  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Setting current chain to %p.",
+  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Setting current chain to %px.",
       prio_chain_head);
   toi_writer_posn.current_chain = prio_chain_head;
   toi_message(TOI_BIO, TOI_VERBOSE, 0, "Leaving extent state goto start.");
@@ -247,7 +247,7 @@ void toi_extent_state_save(int slot)
 
   while (cur_chain) {
     i++;
-    toi_message(TOI_BIO, TOI_VERBOSE, 0, "Saving chain %d (%p) "
+    toi_message(TOI_BIO, TOI_VERBOSE, 0, "Saving chain %d (%px) "
         "state, slot %d.", i, cur_chain, slot);
 
     chain_state = &cur_chain->saved_state[slot];
@@ -309,7 +309,7 @@ void toi_extent_state_restore(int slot)
     int posn;
     int j;
     i++;
-    toi_message(TOI_BIO, TOI_VERBOSE, 0, "Restoring chain %d (%p) "
+    toi_message(TOI_BIO, TOI_VERBOSE, 0, "Restoring chain %d (%px) "
         "state, slot %d.", i, cur_chain, slot);
 
     chain_state = &cur_chain->saved_state[slot];
@@ -329,9 +329,8 @@ void toi_extent_state_restore(int slot)
       if (i == toi_writer_posn.saved_chain_number[j]) {
         toi_writer_posn.saved_chain_ptr[j] = cur_chain;
         toi_message(TOI_BIO, TOI_VERBOSE, 0,
-            "Found saved chain ptr %d (%p) (offset"
-            " %d).", j, cur_chain,
-            cur_chain->saved_state[j].offset);
+            "Found saved chain ptr %d (%px) (offset %ld).",
+            j, cur_chain, cur_chain->saved_state[j].offset);
       }
 
     if (posn) {
@@ -439,7 +438,7 @@ static int toi_serialise_extent_chain(struct toi_bdev_info *chain)
 
   if (test_action_state(TOI_LOGALL))
     dump_block_chains();
-  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Serialising chain (dev_t %lx).",
+  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Serialising chain (dev_t %x).",
       chain->dev_t);
   /* Device info -  dev_t, prio, bmap_shift, blocks per page, positions */
   ret = toiActiveAllocator->rw_header_chunk(WRITE, &toi_blockwriter_ops,
@@ -508,7 +507,7 @@ int toi_serialise_extent_chains(void)
 
 int toi_register_storage_chain(struct toi_bdev_info *new)
 {
-  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Inserting chain %p into list.",
+  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Inserting chain %px into list.",
       new);
   toi_insert_chain_in_prio_list(new);
   return 0;
@@ -516,7 +515,7 @@ int toi_register_storage_chain(struct toi_bdev_info *new)
 
 static void free_bdev_info(struct toi_bdev_info *chain)
 {
-  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Free chain %p.", chain);
+  toi_message(TOI_BIO, TOI_VERBOSE, 0, "Free chain %px.", chain);
 
   toi_message(TOI_BIO, TOI_VERBOSE, 0, " - Block extents.");
   toi_put_extent_chain(&chain->blocks);
@@ -632,7 +631,7 @@ int toi_load_extent_chain(int index, int *num_loaded)
     if (last)
       last->next = this;
     else {
-      char b1[32], b2[32], b3[32];
+      char __maybe_unused b1[32], b2[32], b3[32];
       /*
        * Open the bdev
        */
@@ -825,7 +824,6 @@ int devices_of_same_priority(struct toi_bdev_info *this)
  * toi_bio_rw_page - do i/o on the next disk page in the image
  * @writing: Whether reading or writing.
  * @page: Page to do i/o on.
- * @is_readahead: Whether we're doing readahead
  * @free_group: The group used in allocating the page
  *
  * Submit a page for reading or writing, possibly readahead.
@@ -833,7 +831,7 @@ int devices_of_same_priority(struct toi_bdev_info *this)
  * be freed on completion of the bio if we're writing the page.
  **/
 int toi_bio_rw_page(int writing, struct page *page,
-    int is_readahead, int free_group)
+    int free_group)
 {
   int result, bmap_shift;
   struct toi_bdev_info *dev_info;
@@ -847,21 +845,21 @@ int toi_bio_rw_page(int writing, struct page *page,
    * the submission. We lock the page before releasing the mutex so another
    * thread waiting on us doesn't think the read has already finished.
    */
-  if (is_readahead) {
+  if (!writing) {
     mutex_lock(&toi_bio_order_mutex);
   }
 
   result = toi_end_of_stream(writing, 1);
 
   if (result) {
-    if (writing)
+    if (writing) {
       abort_hibernate(TOI_INSUFFICIENT_STORAGE,
           "Insufficient storage for your image.");
-    else
+    }
+    else {
       toi_message(TOI_BIO, TOI_VERBOSE, 0, "Seeking to "
           "read/write another page when stream has "
           "ended.");
-    if (is_readahead) {
       mutex_unlock(&toi_bio_order_mutex);
     }
     return -ENOSPC;
@@ -878,20 +876,20 @@ int toi_bio_rw_page(int writing, struct page *page,
 
   lock_page(page);
 
-  if (is_readahead) {
-    if (!result) {
-      if (readahead_list_head)
-        readahead_list_tail->private = (unsigned long) page;
-      else
-        readahead_list_head = page;
-
-      readahead_list_tail = page;
+  if (!writing) {
+    if (readahead_list_head) {
+      readahead_list_tail->private = (unsigned long) page;
     }
+    else {
+      readahead_list_head = page;
+    }
+
+    readahead_list_tail = page;
     mutex_unlock(&toi_bio_order_mutex);
   }
 
   toi_message(TOI_BIO, TOI_VERBOSE, 0,
-      "%s %lx:%ld",
+      "%s %x:%ld",
       writing ? "Write" : "Read",
       dev_t, offset);
 
@@ -1047,11 +1045,11 @@ int toi_bio_allocate_storage(unsigned long request)
       struct toi_bio_allocator_ops *ops =
         chain->allocator->bio_allocator_ops;
       toi_message(TOI_BIO, TOI_VERBOSE, 0,
-          " Asking for %lu pages from chain %p.",
+          " Asking for %lu pages from chain %px.",
           portion, chain);
       got = ops->allocate_storage(chain, portion);
       toi_message(TOI_BIO, TOI_VERBOSE, 0,
-          " Got %lu pages from allocator %p.",
+          " Got %lu pages from allocator %px.",
           got, chain);
       if (!got)
         no_free++;

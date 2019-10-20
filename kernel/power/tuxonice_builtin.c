@@ -39,7 +39,7 @@ unsigned long toi_bootflags_mask;
 #ifdef CONFIG_HIGHMEM
 
 /**
- * copyback_high: Restore highmem pages.
+ * toi_copyback_high: Restore highmem pages.
  *
  * Highmem data and pbe lists are/can be stored in highmem.
  * The format is slightly different to the lowmem pbe lists
@@ -51,7 +51,7 @@ unsigned long toi_bootflags_mask;
  * instead of a union.
  **/
 
-static void copyback_high(void)
+void toi_copyback_high(void)
 {
   struct page *pbe_page = (struct page *) restore_highmem_pblist;
   struct pbe *this_pbe, *first_pbe;
@@ -98,7 +98,7 @@ static void copyback_high(void)
 }
 
 #else /* CONFIG_HIGHMEM */
-static void copyback_high(void) { }
+void toi_copyback_high(void) { }
 #endif
 
 char toi_wait_for_keypress_dev_console(int timeout)
@@ -207,83 +207,13 @@ struct pagedir pagedir1 = {1};
 struct toi_cbw **toi_first_cbw;
 int toi_next_cbw;
 
-unsigned long toi_get_nonconflicting_page(void)
-{
-  return toi_core_fns->get_nonconflicting_page();
-}
-
-int toi_post_context_save(void)
-{
-  return toi_core_fns->post_context_save();
-}
-
-int try_tuxonice_hibernate(void)
-{
-  if (!toi_core_fns)
-    return -ENODEV;
-
-  return toi_core_fns->try_hibernate();
-}
-
-static int num_resume_calls;
-#ifdef CONFIG_TOI_IGNORE_LATE_INITCALL
-static int ignore_late_initcall = 1;
-#else
-static int ignore_late_initcall;
-#endif
-
 int toi_translate_err_default = TOI_CONTINUE_REQ;
-
-void try_tuxonice_resume(void)
-{
-  if (!hibernation_available())
-    return;
-
-  /* Don't let it wrap around eventually */
-  if (num_resume_calls < 2)
-    num_resume_calls++;
-
-  if (num_resume_calls == 1 && ignore_late_initcall) {
-    printk(KERN_INFO "TuxOnIce: Ignoring late initcall, as requested.\n");
-    return;
-  }
-
-  if (toi_core_fns)
-    toi_core_fns->try_resume();
-  else
-    printk(KERN_INFO "TuxOnIce core not loaded yet.\n");
-}
-
-int toi_lowlevel_builtin(void)
-{
-  int error = 0;
-
-  save_processor_state();
-  trace_suspend_resume(TPS("machine_suspend"), PM_EVENT_HIBERNATE, true);
-  error = swsusp_arch_suspend();
-  /* Resume time code appears here */
-  restore_processor_state();
-  trace_suspend_resume(TPS("machine_suspend"), PM_EVENT_HIBERNATE, false);
-
-  if (!in_suspend) {
-    events_check_enabled = false;
-    copyback_high();
-    set_toi_state(TOI_NOW_RESUMING);
-  } else {
-    if (error)
-      printk(KERN_ERR "Error %d hibernating\n", error);
-  }
-
-  return error;
-}
 
 unsigned long toi_compress_bytes_in;
 unsigned long toi_compress_bytes_out;
 
-int toi_in_suspend(void)
-{
-  return in_suspend;
-}
+unsigned long toi_dedup_bytes_in;
+unsigned long toi_dedup_bytes_out;
 
 unsigned long toi_state = ((1 << TOI_BOOT_TIME) |
     (1 << TOI_IGNORE_LOGLEVEL) |
@@ -291,7 +221,6 @@ unsigned long toi_state = ((1 << TOI_BOOT_TIME) |
 
 /* The number of hibernates we have started (some may have been cancelled) */
 unsigned int nr_hibernates;
-int toi_running;
 __nosavedata struct pbe *restore_highmem_pblist;
 
 int toi_trace_allocs;
@@ -455,17 +384,6 @@ static int __init toi_trace_allocs_setup(char *str)
 }
 __setup("toi_trace_allocs", toi_trace_allocs_setup);
 #endif
-
-static int __init toi_ignore_late_initcall_setup(char *str)
-{
-  int value;
-
-  if (sscanf(str, "=%d", &value))
-    ignore_late_initcall = value;
-
-  return 1;
-}
-__setup("toi_initramfs_resume_only", toi_ignore_late_initcall_setup);
 
 static int __init toi_force_no_multithreaded_setup(char *str)
 {

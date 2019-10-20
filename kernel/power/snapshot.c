@@ -156,13 +156,9 @@ static unsigned int allocated_unsafe_pages;
  * Each allocated image page is marked as PageNosave and PageNosaveFree so that
  * swsusp_free() can release it.
  */
-static void *get_image_page(gfp_t gfp_mask, int safe_needed)
+void *get_image_page(gfp_t gfp_mask, int safe_needed)
 {
 	void *res;
-
-        if (toi_running) {
-            return (void *) toi_get_nonconflicting_page();
-        }
 
 	res = (void *)get_zeroed_page(gfp_mask);
 	if (safe_needed)
@@ -231,11 +227,6 @@ static inline void free_image_page(void *addr, int clear_nosave_free)
 	BUG_ON(!virt_addr_valid(addr));
 
 	page = virt_to_page(addr);
-
-        if (toi_running) {
-            toi__free_page(29, page);
-            return;
-        }
 
 	swsusp_unset_page_forbidden(page);
 	if (clear_nosave_free)
@@ -2003,10 +1994,12 @@ static int swsusp_alloc(struct memory_bitmap *copy_bm,
 
 asmlinkage __visible int swsusp_save(void)
 {
-	unsigned int nr_pages, nr_highmem;
+        return active_steps->post_context_save();
+}
 
-        if (toi_running)
-            return toi_post_context_save();
+int swsusp_post_context_save(void)
+{
+	unsigned int nr_pages, nr_highmem;
 
 	pr_info("Creating hibernation image:\n");
 

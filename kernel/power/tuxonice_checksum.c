@@ -364,7 +364,7 @@ static struct toi_sysfs_data sysfs_params[] = {
   SYSFS_INT("enabled", SYSFS_RW, &toi_checksum_ops.enabled, 0, 1, 0,
       NULL),
   SYSFS_BIT("abort_if_resave_needed", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_ABORT_ON_RESAVE_NEEDED, 0)
+      TOI_ABORT_ON_RESAVE_NEEDED, 0, 0)
 };
 
 /*

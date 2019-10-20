@@ -127,7 +127,7 @@ static int toi_file_register_storage(void)
   }
 
   target_file = filp_open(toi_file_target, O_RDONLY|O_LARGEFILE, 0);
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "filp_open %s returned %p.",
+  toi_message(TOI_IO, TOI_VERBOSE, 0, "filp_open %s returned %px.",
       toi_file_target, target_file);
 
   if (IS_ERR(target_file) || !target_file) {
@@ -136,7 +136,7 @@ static int toi_file_register_storage(void)
     if (!toi_file_dev_t) {
       struct kstat stat;
       int error = vfs_stat(toi_file_target, &stat);
-      printk(KERN_INFO "Open file %s returned %p and "
+      printk(KERN_INFO "Open file %s returned %px and "
           "name_to_devt failed.\n",
           toi_file_target, target_file);
       if (error) {
@@ -216,7 +216,7 @@ static int toi_file_register_storage(void)
     (1 << (PAGE_SHIFT - target_inode->i_blkbits));
   sprintf(devinfo->name, "file %s", toi_file_target);
   file_chain = devinfo;
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "Dev_t is %lx. Prio is %d. Bmap "
+  toi_message(TOI_IO, TOI_VERBOSE, 0, "Dev_t is %x. Prio is %d. Bmap "
       "shift is %d. Blocks per page %d.",
       devinfo->dev_t, devinfo->prio, devinfo->bmap_shift,
       devinfo->blocks_per_page);

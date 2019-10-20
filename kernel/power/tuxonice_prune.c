@@ -190,7 +190,7 @@ static int toi_prune_write_page(unsigned long index, int buf_type,
 
   if (ctx->desc.tfm) {
 
-    buffer_start = TOI_MAP(buf_type, buffer_page);
+    buffer_start = TOI_MAP(buffer_page);
     ctx->len = OUT_BUF_SIZE;
 
     ret = crypto_shash_digest(&ctx->desc, buffer_start, buf_size, &ctx->digest);
@@ -205,7 +205,7 @@ static int toi_prune_write_page(unsigned long index, int buf_type,
 
     }
 
-    TOI_UNMAP(buf_type, buffer_page);
+    TOI_UNMAP(buffer_page);
   }
 
   if (write_data)

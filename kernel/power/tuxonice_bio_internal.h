@@ -19,8 +19,7 @@ int devices_of_same_priority(struct toi_bdev_info *this);
 int toi_register_storage_chain(struct toi_bdev_info *new);
 int toi_serialise_extent_chains(void);
 int toi_load_extent_chains(void);
-int toi_bio_rw_page(int writing, struct page *page, int is_readahead,
-    int free_group);
+int toi_bio_rw_page(int writing, struct page *page, int free_group);
 int toi_bio_restore_original_signature(void);
 int toi_bio_devinfo_storage_needed(void);
 unsigned long get_headerblock(void);

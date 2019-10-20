@@ -342,8 +342,12 @@ extern int pm_wake_unlock(const char *buf);
 
 #endif /* !CONFIG_PM_WAKELOCKS */
 
+void override_hibernation_steps(struct hibernation_steps *steps);
+void restore_hibernation_steps(void);
+void register_hibernation_implementation(struct hibernation_steps *steps);
+
 #ifdef CONFIG_TOI
-unsigned long toi_get_nonconflicting_page(void);
+unsigned long toi_get_nonconflicting_page(gfp_t gfp_mask);
 #define BM_END_OF_MAP	(~0UL)
 #else
 #define toi_get_nonconflicting_page() (0)

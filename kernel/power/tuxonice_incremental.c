@@ -69,7 +69,7 @@ static void note_page(void *addr)
     unsigned int level;
     pte_t *pte = lookup_address((unsigned long) addr, &level);
     struct page *pt_page2 = pte_page(*pte);
-    //debug("Note page %p (=> %p => %p|%ld).\n", addr, pte, pt_page2, page_to_pfn(pt_page2));
+    //debug("Note page %px (=> %px => %px|%ld).\n", addr, pte, pt_page2, page_to_pfn(pt_page2));
     SetPageTOI_Untracked(pt_page2);
     lastpage = page;
   }
@@ -197,14 +197,14 @@ void toi_untrack_stack(unsigned long *stack)
   struct page *stack_page = virt_to_page(stack);
 
   for (i = 0; i < (1 << THREAD_SIZE_ORDER); i++) {
-    pr_debug("Untrack stack page %p.\n", page_address(stack_page + i));
+    pr_debug("Untrack stack page %px.\n", page_address(stack_page + i));
     SetPageTOI_Untracked(stack_page + i);
   }
 }
 void toi_untrack_process(struct task_struct *p)
 {
   SetPageTOI_Untracked(virt_to_page(p));
-  pr_debug("Untrack process %d page %p.\n", p->pid, page_address(virt_to_page(p)));
+  pr_debug("Untrack process %d page %px.\n", p->pid, page_address(virt_to_page(p)));
 
   toi_untrack_stack(p->stack);
 }
@@ -285,7 +285,7 @@ void toi_reset_dirtiness_one(unsigned long pfn, int verbose)
   ClearPageTOI_Dirty(page);
   SetPageTOI_RO(page);
   if (verbose)
-    printk(KERN_EMERG "Making page %ld (%p|%p) read only.\n", pfn, page, page_address(page));
+    printk(KERN_EMERG "Making page %ld (%px|%px) read only.\n", pfn, page, page_address(page));
 
   set_memory_ro((unsigned long) page_address(page), 1);
 

@@ -102,6 +102,26 @@ config PM_STD_PARTITION
 	  suspended image to. It will simply pick the first available swap 
 	  device.
 
+config HIBERNATION_IGNORE_LATE_INITCALL
+        bool "Wait for initrd/ramfs to run, by default"
+        default n
+        ---help---
+          When booting, hibernation code can check for an image and start to resume prior
+          to any initrd/ramfs running (via a late initcall).
+
+          If you don't have an initrd/ramfs, this is what you want to happen -
+          otherwise you won't be able to safely resume. You should set this option
+          to 'No'.
+
+          If, however, you want your initrd/ramfs to run anyway before resuming,
+          you need to tell the code to ignore that earlier opportunity to resume.
+          This can be done either by using this compile time option, or by
+          overriding this option with the boot-time parameter initramfs_resume_only=1.
+
+          Note that if hibernation can't resume at the earlier opportunity, the
+          value of this option won't matter - the initramfs/initrd (if any) will
+          run anyway.
+
 menuconfig TOI_CORE
 	bool "Enhanced Hibernation (TuxOnIce)"
 	depends on HIBERNATION
@@ -151,12 +171,27 @@ menuconfig TOI_CORE
 	comment "No compression support available without Cryptoapi support."
 		depends on TOI_CORE && !CRYPTO
 
+	config TOI_DEDUP
+		bool "Deduplication support"
+		depends on TOI_CORE
+		default y
+		---help---
+		  This option adds support for reducing the image size by
+                  building a hash table of page contents as the image is being
+                  written, and avoiding writing a page's content if it matches
+                  another page already stored.
+
+		  You probably want this, so say Y here.
+
+	comment "No compression support available without Cryptoapi support."
+		depends on TOI_CORE && !CRYPTO
+
 	config TOI_USERUI
 		bool "Userspace User Interface support"
 		depends on TOI_CORE && NET && (VT || SERIAL_CONSOLE)
 		default y
 		---help---
-		  This option enabled support for a userspace based user interface
+		  This option enables support for a userspace based user interface
 		  to TuxOnIce, which allows you to have a nice display while suspending
 		  and resuming, and also enables features such as pressing escape to
 		  cancel a cycle or interactive debugging.
@@ -168,9 +203,19 @@ menuconfig TOI_CORE
 		---help---
 		  This entry allows you to specify a default path to the userui binary.
 
+	config TOI_INTERACTIVE_DEBUGGING
+		bool "Interactive debugging of TuxOnIce"
+		depends on TOI_USERUI
+		default n
+		---help---
+		  This option enables support for interactive debugging of TuxOnIce.
+		  To actually perform debugging, you'll need to have a userui that
+                  can display messages and receive keypresses, such as the default
+		  text mode program.
+
 	config TOI_DEFAULT_IMAGE_SIZE_LIMIT
 		int "Default image size limit"
-		range -2 65536 
+		range -2 65536
 		default "-2"
 		depends on TOI_CORE
 		---help---
@@ -205,27 +250,6 @@ menuconfig TOI_CORE
 		  start a TuxOnIce cycle. If resume= doesn't specify an allocator and both
 		  the swap and file allocators are compiled in, the swap allocator will be
 		  used by default.
-
-	config TOI_IGNORE_LATE_INITCALL
-		bool "Wait for initrd/ramfs to run, by default"
-		default n
-		depends on TOI_CORE
-		---help---
-		  When booting, TuxOnIce can check for an image and start to resume prior
-		  to any initrd/ramfs running (via a late initcall).
-
-		  If you don't have an initrd/ramfs, this is what you want to happen -
-		  otherwise you won't be able to safely resume. You should set this option
-		  to 'No'.
-
-		  If, however, you want your initrd/ramfs to run anyway before resuming,
-		  you need to tell TuxOnIce to ignore that earlier opportunity to resume.
-		  This can be done either by using this compile time option, or by
-		  overriding this option with the boot-time parameter toi_initramfs_resume_only=1.
-
-		  Note that if TuxOnIce can't resume at the earlier opportunity, the
-		  value of this option won't matter - the initramfs/initrd (if any) will
-		  run anyway.
 
 	menuconfig TOI_CLUSTER
 		bool "Cluster support"

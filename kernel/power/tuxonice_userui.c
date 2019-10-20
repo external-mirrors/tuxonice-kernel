@@ -44,7 +44,6 @@ static char local_printf_buf[1024];        /* Same as printk - should be safe */
 
 static struct user_helper_data ui_helper_data;
 static struct toi_module_ops userui_ops;
-static int orig_kmsg;
 
 static char lastheader[512];
 static int lastheader_message_len;
@@ -102,8 +101,10 @@ static void ui_nl_set_state(int n)
  */
 static void userui_post_atomic_restore(struct toi_boot_kernel_data *bkd)
 {
-  toi_send_netlink_message(&ui_helper_data,
-      USERUI_MSG_POST_ATOMIC_RESTORE, NULL, 0);
+  if (ui_helper_data.pid > -1) {
+    toi_send_netlink_message(&ui_helper_data,
+        USERUI_MSG_POST_ATOMIC_RESTORE, NULL, 0);
+  }
 }
 
 /**
@@ -264,7 +265,7 @@ static void userui_message(u32 section, u32 level, u32 normally_logged,
 {
   struct userui_msg_params msg;
 
-  if ((level) && (level > console_loglevel))
+  if (ui_helper_data.pid == -1 || ((level) && (level > console_loglevel)))
     return;
 
   memset(&msg, 0, sizeof(msg));
@@ -543,7 +544,6 @@ static void userui_cond_pause(int pause, char *message)
     }
     last_key = userui_wait_for_keypress(0);
   }
-  schedule();
 }
 
 /**
@@ -554,7 +554,6 @@ static void userui_cond_pause(int pause, char *message)
  */
 static void userui_prepare_console(void)
 {
-  orig_kmsg = vt_kmsg_redirect(fg_console + 1);
 
   ui_helper_data.pid = -1;
 
@@ -577,6 +576,16 @@ static void userui_prepare_console(void)
     printk(KERN_INFO "TuxOnIce: Userui program not configured.\n");
 }
 
+static void userui_start(void)
+{
+  if (!userui_ops.enabled) {
+    return;
+  }
+
+  toi_send_netlink_message(&ui_helper_data,
+      USERUI_MSG_START, NULL, 0);
+}
+
 /**
  * userui_cleanup_console - Cleanup after a cycle.
  *
@@ -588,7 +597,6 @@ static void userui_cleanup_console(void)
   if (ui_helper_data.pid > -1)
     toi_netlink_close(&ui_helper_data);
 
-  vt_kmsg_redirect(orig_kmsg);
 }
 
 /*
@@ -598,9 +606,9 @@ static void userui_cleanup_console(void)
 static struct toi_sysfs_data sysfs_params[] = {
 #if defined(CONFIG_NET) && defined(CONFIG_SYSFS)
   SYSFS_BIT("enable_escape", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_CAN_CANCEL, 0),
+      TOI_CAN_CANCEL, 0, 0),
   SYSFS_BIT("pause_between_steps", SYSFS_RW, &toi_bkd.toi_action,
-      TOI_PAUSE, 0),
+      TOI_PAUSE, 0, 0),
   SYSFS_INT("enabled", SYSFS_RW, &userui_ops.enabled, 0, 1, 0, NULL),
   SYSFS_INT("progress_granularity", SYSFS_RW, &progress_granularity, 1,
       2048, 0, NULL),
@@ -632,6 +640,7 @@ static struct ui_ops my_ui_ops = {
   .abort                                = userui_abort_hibernate,
   .cond_pause                        = userui_cond_pause,
   .prepare                        = userui_prepare_console,
+  .start			  = userui_start,
   .cleanup                        = userui_cleanup_console,
   .wait_for_key                        = userui_wait_for_keypress,
 };

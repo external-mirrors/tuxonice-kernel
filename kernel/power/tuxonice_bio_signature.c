@@ -64,8 +64,8 @@ int get_signature_page(void)
     toi_sig_data = (struct sig_data *) toi_cur_sig_page;
   }
 
-  toi_message(TOI_IO, TOI_VERBOSE, 0, "Reading signature from dev %lx,"
-      " sector %d.",
+  toi_message(TOI_IO, TOI_VERBOSE, 0, "Reading signature from dev %x,"
+      " sector %ld.",
       resume_block_device->bd_dev, resume_firstblock);
 
   return toi_bio_ops.bdev_page_io(READ, resume_block_device,
@@ -77,14 +77,14 @@ void forget_signature_page(void)
   if (toi_cur_sig_page) {
     toi_sig_data = NULL;
     toi_message(TOI_IO, TOI_VERBOSE, 0, "Freeing toi_cur_sig_page"
-        " (%p).", toi_cur_sig_page);
+        " (%px).", toi_cur_sig_page);
     toi_free_page(38, (unsigned long) toi_cur_sig_page);
     toi_cur_sig_page = NULL;
   }
 
   if (toi_orig_sig_page) {
     toi_message(TOI_IO, TOI_VERBOSE, 0, "Freeing toi_orig_sig_page"
-        " (%p).", toi_orig_sig_page);
+        " (%px).", toi_orig_sig_page);
     toi_free_page(38, (unsigned long) toi_orig_sig_page);
     toi_orig_sig_page = NULL;
   }
@@ -113,7 +113,7 @@ int toi_bio_mark_resume_attempted(int flag)
 int toi_bio_mark_have_image(void)
 {
   int result = 0;
-  char buf[32];
+  char __maybe_unused buf[32];
   struct fs_info *fs_info;
 
   toi_message(TOI_IO, TOI_VERBOSE, 0, "Recording that an image exists.");
@@ -143,7 +143,7 @@ int toi_bio_mark_have_image(void)
   toi_sig_data->first_header_block = get_headerblock();
   have_image = 1;
   toi_message(TOI_IO, TOI_VERBOSE, 0, "header dev_t is %x. First block "
-      "is %d.", toi_sig_data->header_dev_t,
+      "is %ld.", toi_sig_data->header_dev_t,
       toi_sig_data->first_header_block);
 
   memcpy(toi_sig_data->sig2, tuxonice_signature,
@@ -251,7 +251,7 @@ int toi_check_for_signature(void)
         "Have image is %d.", have_image);
     if (have_image)
       toi_message(TOI_IO, TOI_VERBOSE, 0, "header dev_t is "
-          "%x. First block is %d.",
+          "%x. First block is %ld.",
           toi_sig_data->header_dev_t,
           toi_sig_data->first_header_block);
     return toi_sig_data->have_image;

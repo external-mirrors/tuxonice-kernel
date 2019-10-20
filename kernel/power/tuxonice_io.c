@@ -92,7 +92,6 @@ static enum toi_worker_commands toi_worker_command;
  **/
 int toi_attempt_to_parse_resume_device(int quiet)
 {
-  struct list_head *Allocator;
   struct toi_module_ops *thisAllocator;
   int result, returning = 0;
 
@@ -112,9 +111,7 @@ int toi_attempt_to_parse_resume_device(int quiet)
     goto cleanup;
   }
 
-  list_for_each(Allocator, &toiAllocators) {
-    thisAllocator = list_entry(Allocator, struct toi_module_ops,
-        type_list);
+  list_for_each_entry(thisAllocator, &toiAllocators, type_list) {
 
     /*
      * Not sure why you'd want to disable an allocator, but
@@ -325,9 +322,9 @@ static int rw_cleanup_modules(int rw)
   return result;
 }
 
-static struct page *copy_page_from_orig_page(struct page *orig_page, int is_high)
+struct pbe *pbe_from_orig_page(struct page *orig_page, int is_high)
 {
-  int index, min, max;
+  int index, min, max, iterations = 0;
   struct page *high_page = NULL,
               **my_last_high_page = raw_cpu_ptr(&last_high_page),
               **my_last_sought = raw_cpu_ptr(&last_sought);
@@ -362,8 +359,9 @@ static struct page *copy_page_from_orig_page(struct page *orig_page, int is_high
       kunmap(high_page);
       this = kmap(next_high_page);
       high_page = next_high_page;
-    } else
+    } else {
       this = this[PBES_PER_PAGE - 1].next;
+    }
   }
 
   /* Do a binary search within the page */
@@ -376,25 +374,42 @@ static struct page *copy_page_from_orig_page(struct page *orig_page, int is_high
       max = index;
     else if (this[index].orig_address == compare) {
       if (is_high) {
-        struct page *page = this[index].address;
         *my_last_high_page = high_page;
         kunmap(high_page);
-        return page;
+        return &this[index];
       }
       *my_last_low_page = this;
-      return virt_to_page(this[index].address);
-    } else
+      return &this[index];
+    } else {
       min = index;
+    }
     index = ((max + min) / 2);
+
+    iterations++;
+    if (iterations > 9) {
+      // Page is being loaded directly.
+      return NULL;
+    }
   };
 
   if (is_high)
     kunmap(high_page);
 
   abort_hibernate(TOI_FAILED_IO, "Failed to get destination page for"
-      " orig page %p. This[min].orig_address=%p.\n", orig_page,
+      " orig page %px. This[min].orig_address=%px.\n", orig_page,
       this[index].orig_address);
   return NULL;
+}
+
+static struct page *copy_page_from_orig_page(struct page *orig_page, int is_high)
+{
+        struct pbe *pbe = pbe_from_orig_page(orig_page, is_high);
+
+        if (!pbe) {
+                return NULL;
+        }
+
+        return is_high ? pbe->address : virt_to_page(pbe->address);
 }
 
 /**
@@ -402,16 +417,19 @@ static struct page *copy_page_from_orig_page(struct page *orig_page, int is_high
  * @data_pfn: The pfn where the next data to write is located.
  * @my_io_index: The index of the page in the pageset.
  * @write_pfn: The pfn number to write in the image (where the data belongs).
+ * @buffer: The scratch page to which the data will be copied before it's sent.
  *
  * Get the pfn of the next page to write, map the page if necessary and do the
  * write.
  **/
 static int write_next_page(unsigned long *data_pfn, int *my_io_index,
-    unsigned long *write_pfn)
+    unsigned long *write_pfn, void *scratch_page)
 {
   struct page *page;
+  void *addr;
   char **my_checksum_locn = raw_cpu_ptr(&checksum_locn);
   int result = 0, was_present;
+  unsigned int buf_flags = 0, buf_size = PAGE_SIZE;
 
   *data_pfn = memory_bm_next_pfn(io_map, 0);
 
@@ -451,8 +469,11 @@ static int write_next_page(unsigned long *data_pfn, int *my_io_index,
   if (io_pageset == 2 && tuxonice_calc_checksum(page, *my_checksum_locn))
     return 1;
 
-  result = first_filter->write_page(*write_pfn, TOI_PAGE, page,
-      PAGE_SIZE);
+  addr = TOI_MAP(page);
+
+  result = first_filter->write_page(*write_pfn, &buf_flags, addr, &buf_size);
+
+  TOI_UNMAP(page);
 
   if (!was_present)
     kernel_map_pages(page, 1, 0);
@@ -464,6 +485,7 @@ static int write_next_page(unsigned long *data_pfn, int *my_io_index,
  * read_next_page - read the next page in a pageset
  * @my_io_index: The index of the page in the pageset.
  * @write_pfn: The pfn in which the data belongs.
+ * @bytes_read: The number of bytes read.
  *
  * Read a page of the image into our buffer. It can happen (here and in the
  * write routine) that threads don't get run until after other CPUs have done
@@ -474,10 +496,12 @@ static int write_next_page(unsigned long *data_pfn, int *my_io_index,
  **/
 
 static int read_next_page(int *my_io_index, unsigned long *write_pfn,
-    struct page *buffer)
+    struct page *buffer, unsigned int *buf_size)
 {
-  unsigned int buf_size = PAGE_SIZE;
+  unsigned int buf_flags = 0;
   unsigned long left = atomic_read(&io_count);
+  void * addr;
+  int result;
 
   if (!left)
     return -ENODATA;
@@ -508,7 +532,10 @@ static int read_next_page(int *my_io_index, unsigned long *write_pfn,
    * See toi_bio_read_page in tuxonice_bio.c:
    * read the next page in the image.
    */
-  return first_filter->read_page(write_pfn, TOI_PAGE, buffer, &buf_size);
+  addr = TOI_MAP(buffer);
+  result = first_filter->read_page(write_pfn, &buf_flags, addr, buf_size);
+  TOI_UNMAP(buffer);
+  return result;
 }
 
 static void use_read_page(unsigned long write_pfn, struct page *buffer)
@@ -519,14 +546,13 @@ static void use_read_page(unsigned long write_pfn, struct page *buffer)
   int was_present, cpu = smp_processor_id();
   unsigned long idx = 0;
 
-  if (io_pageset == 1 && (!pageset1_copy_map ||
-        !memory_bm_test_bit(pageset1_copy_map, cpu, write_pfn))) {
+  if (io_pageset == 1) {
     int is_high = PageHighMem(final_page);
     copy_page = copy_page_from_orig_page(is_high ? (void *) write_pfn : final_page, is_high);
   }
 
   if (!memory_bm_test_bit(io_map, cpu, write_pfn)) {
-    int test = !memory_bm_test_bit(io_map, cpu, write_pfn);
+    int __maybe_unused test = !memory_bm_test_bit(io_map, cpu, write_pfn);
     toi_message(TOI_IO, TOI_VERBOSE, 0, "Discard %ld (%d).", write_pfn, test);
     mutex_lock(&io_mutex);
     idx = atomic_add_return(1, &io_count);
@@ -557,6 +583,8 @@ static unsigned long status_update(int writing, unsigned long done,
   unsigned long ticks_so_far = toi_bkd.toi_io_time[cs_index][1] + ticks;
   unsigned long msec = jiffies_to_msecs(abs(ticks_so_far));
   unsigned long pgs_per_s, estimate = 0, pages_left;
+  char status[100];
+  unsigned int done_mb = MB(done), total_mb = MB(io_barmax);
 
   if (msec) {
     pages_left = io_barmax - done;
@@ -565,13 +593,16 @@ static unsigned long status_update(int writing, unsigned long done,
       estimate = DIV_ROUND_UP(pages_left, pgs_per_s);
   }
 
-  if (estimate && ticks > HZ / 2)
-    return toi_update_status(done, io_barmax,
-        " %d/%d MB (%lu sec left)",
-        MB(done+1), MB(io_barmax), estimate);
+  if (estimate && ticks > HZ / 2) {
+    sprintf(status, " %d/%d MB (%lu sec left)",
+        done_mb, total_mb, estimate);
+  }
+  else {
+    sprintf(status, " %d/%d MB",
+        (unsigned int) done_mb, (unsigned int) total_mb);
+  }
 
-  return toi_update_status(done, io_barmax, " %d/%d MB",
-      MB(done+1), MB(io_barmax));
+  return toi_update_status(done, io_barmax, status);
 }
 
 /**
@@ -589,7 +620,9 @@ static int worker_rw_loop(void *data)
                 jif_index = 1, start_time = jiffies, thread_num = 0;
   int result = 0, my_io_index = 0, last_worker;
   struct page *buffer = toi_alloc_page(28, TOI_ATOMIC_GFP);
+  void *buffer_addr = 0;
   cpumask_var_t orig_mask;
+  unsigned int buf_size;
 
   if (!alloc_cpumask_var(&orig_mask, GFP_KERNEL)) {
     printk(KERN_EMERG "Failed to allocate cpumask for TuxOnIce I/O thread %ld.\n", (unsigned long) data);
@@ -597,9 +630,13 @@ static int worker_rw_loop(void *data)
     goto out;
   }
 
-  cpumask_copy(orig_mask, &current->cpus_allowed);
+  cpumask_copy(orig_mask, &current->cpus_mask);
 
   current->flags |= PF_NOFREEZE;
+
+  if (io_write) {
+    buffer_addr = kmap(buffer);
+  }
 
 top:
   if (io_write) {
@@ -607,7 +644,7 @@ top:
   }
   thread_num = atomic_add_return(1, &toi_io_workers) - 1;
 
-  cpumask_copy(&current->cpus_allowed, orig_mask);
+  cpumask_copy(&current->cpus_mask, orig_mask);
   schedule();
 
   while (!(io_write && test_result_state(TOI_ABORTED)) &&
@@ -628,10 +665,10 @@ top:
      */
     if (io_write)
       result = write_next_page(&data_pfn, &my_io_index,
-          &write_pfn);
+          &write_pfn, buffer_addr);
     else /* Reading */
       result = read_next_page(&my_io_index, &write_pfn,
-          buffer);
+          buffer, &buf_size);
 
     if (result) {
       /* Nothing to do? */
@@ -666,9 +703,16 @@ top:
      * and unwanted pages while rereading ps2 when aborting.
      */
     if (!io_write) {
-      if (!PageResave(pfn_to_page(write_pfn)))
-        use_read_page(write_pfn, buffer);
-      else {
+      if (!PageResave(pfn_to_page(write_pfn))) {
+        // Page might have been a duplicate.
+        if (buf_size) {
+          use_read_page(write_pfn, buffer);
+        }
+        else {
+          // Deduplicated.
+          memory_bm_clear_bit(io_map, smp_processor_id(), write_pfn);
+        }
+      } else {
         toi_message(TOI_IO, TOI_VERBOSE, 0,
             "Resaved %ld.", write_pfn);
         memory_bm_clear_bit(io_map, smp_processor_id(), write_pfn);
@@ -728,7 +772,10 @@ top:
     atomic_dec(&toi_num_other_threads);
 
 out:
-  toi_message(TOI_IO, TOI_LOW, 0, "Thread %d exiting.", thread_num);
+  toi_message(TOI_IO, TOI_LOW, 0, "Thread %ld exiting.", thread_num);
+  if (io_write) {
+    kunmap(buffer);
+  }
   toi__free_page(28, buffer);
   free_cpumask_var(orig_mask);
 
@@ -766,7 +813,7 @@ int toi_start_other_threads(void)
     atomic_inc(&toi_num_other_threads);
   }
 
-  toi_message(TOI_IO, TOI_LOW, 0, "Started %d threads.", num_started);
+  toi_message(TOI_IO, TOI_LOW, 0, "Started %ld threads.", num_started);
   return num_started;
 }
 
@@ -884,10 +931,11 @@ static int do_rw_loop(int write, int finish_at, struct memory_bitmap *pageflags,
 
   if (!io_result && !result && !test_result_state(TOI_ABORTED)) {
     unsigned long next;
+    char buffer[100];
 
-    toi_update_status(io_base + io_finish_at, io_barmax,
-        " %d/%d MB ",
-        MB(io_base + io_finish_at), MB(io_barmax));
+    sprintf(buffer, " %d/%d MB ", MB(io_base + io_finish_at), MB(io_barmax));
+
+    toi_update_status(io_base + io_finish_at, io_barmax, buffer);
 
     memory_bm_position_reset(io_map);
     next = memory_bm_next_pfn(io_map, 0);
@@ -1474,7 +1522,7 @@ static int fs_info_load_and_check(void)
 int write_image_header(void)
 {
   int ret;
-  int total = pagedir1.size + pagedir2.size+2;
+  int __maybe_unused total = pagedir1.size + pagedir2.size+2;
   char *header_buffer = NULL;
 
   /* Now prepare to write the header */
@@ -1587,21 +1635,6 @@ static char *sanity_check(struct toi_header *sh)
 
   return NULL;
 }
-
-static DECLARE_WAIT_QUEUE_HEAD(freeze_wait);
-
-#define FREEZE_IN_PROGRESS (~0)
-
-static int freeze_result;
-
-static void do_freeze(struct work_struct *dummy)
-{
-  freeze_result = freeze_processes();
-  trap_non_toi_io = 1;
-  wake_up(&freeze_wait);
-}
-
-static DECLARE_WORK(freeze_work, do_freeze);
 
 /**
  * __read_pageset1 - test for the existence of an image and attempt to load it
@@ -1722,10 +1755,10 @@ static int __read_pageset1(void)
   memcpy((char *) &pagedir1,
       (char *) &toi_header->pagedir, sizeof(pagedir1));
   toi_result = toi_header->param0;
+  toi_bkd.toi_action =
+    (toi_header->param1 & ~toi_bootflags_mask) |
+    (toi_bkd.toi_action & toi_bootflags_mask);
   if (!toi_bkd.toi_debug_state) {
-    toi_bkd.toi_action =
-      (toi_header->param1 & ~toi_bootflags_mask) |
-      (toi_bkd.toi_action & toi_bootflags_mask);
     toi_bkd.toi_debug_state = toi_header->param2;
     toi_bkd.toi_default_console_level = toi_header->param3;
   }
@@ -1759,17 +1792,9 @@ static int __read_pageset1(void)
     goto out_remove_image;
   }
 
-  toi_prepare_console();
-
   set_toi_state(TOI_NOW_RESUMING);
 
   current->flags |= PF_NOFREEZE;
-  freeze_result = FREEZE_IN_PROGRESS;
-
-  schedule_work_on(cpumask_first(cpu_online_mask), &freeze_work);
-
-  lock_device_hotplug();
-  set_toi_state(TOI_DEVICE_HOTPLUG_LOCKED);
 
   toi_cond_pause(1, "About to read original pageset1 locations.");
 
@@ -1778,7 +1803,7 @@ static int __read_pageset1(void)
    * Initialize pageset1_map by reading the map from the image.
    */
   if (memory_bm_read(pageset1_map, toiActiveAllocator->rw_header_chunk))
-    goto out_thaw;
+    goto out_remove_image;
 
   /*
    * See toi_rw_cleanup in tuxonice_bio.c:
@@ -1788,7 +1813,7 @@ static int __read_pageset1(void)
   if (result) {
     printk(KERN_ERR "TuxOnIce: Failed to cleanup after reading the "
         "image header.\n");
-    goto out_thaw;
+    goto out_remove_image;
   }
 
   toi_cond_pause(1, "About to read pagedir.");
@@ -1800,7 +1825,7 @@ static int __read_pageset1(void)
   if (toi_get_pageset1_load_addresses()) {
     printk(KERN_INFO "TuxOnIce: Failed to get load addresses for "
         "pageset1.\n");
-    goto out_thaw;
+    goto out_remove_image;
   }
 
   /* Read the original kernel back */
@@ -1810,7 +1835,7 @@ static int __read_pageset1(void)
   if (read_pageset(&pagedir1, 0)) {
     toi_prepare_status(DONT_CLEAR_BAR, "Failed to read pageset 1.");
     result = -EIO;
-    goto out_thaw;
+    goto out_remove_image;
   }
 
   toi_cond_pause(1, "About to restore original kernel.");
@@ -1820,17 +1845,11 @@ static int __read_pageset1(void)
       toiActiveAllocator->mark_resume_attempted)
     toiActiveAllocator->mark_resume_attempted(1);
 
-  wait_event(freeze_wait, freeze_result != FREEZE_IN_PROGRESS);
 out:
   current->flags &= ~PF_NOFREEZE;
   toi_free_page(25, (unsigned long) header_buffer);
   return result;
 
-out_thaw:
-  wait_event(freeze_wait, freeze_result != FREEZE_IN_PROGRESS);
-  trap_non_toi_io = 0;
-  thaw_processes();
-  toi_cleanup_console();
 out_remove_image:
   result = -EINVAL;
   if (!toi_keeping_image)

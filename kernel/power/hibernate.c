@@ -35,6 +35,7 @@
 
 #include "tuxonice.h"
 
+static int software_resume_called;
 
 static int nocompress;
 static int noresume;
@@ -62,6 +63,64 @@ enum {
 #define HIBERNATION_FIRST (HIBERNATION_INVALID + 1)
 
 static int hibernation_mode = HIBERNATION_SHUTDOWN;
+
+static int swsusp_hibernate_prepare(void);
+static int swsusp_hibernate_pre_snapshot(void);
+static int swsusp_hibernate_post_snapshot(bool *test);
+static void swsusp_hibernate_post_atomic_restore(void);
+static void swsusp_hibernate_post_atomic_cleanup(void);
+static int swsusp_hibernate_snapshot_test(void);
+static void swsusp_hibernate_cleanup(void);
+static int swsusp_resume_can_resume(void);
+static void swsusp_resume_cleanup(void);
+static int swsusp_load_image_prepare(void);
+static int swsusp_hibernate_pre_create_image(void);
+static void swsusp_hibernate_post_create_image(int error);
+static int swsusp_resume_pre_atomic_restore(void *saved_state);
+static void swsusp_resume_post_snapshot_restore(void);
+static void swsusp_failed_restore_cleanup(void);
+extern int swsusp_post_context_save(void);
+static void swsusp_remove_image(void);
+
+static int load_image_and_restore(void);
+
+struct hibernation_steps swsusp_hibernation_steps = {
+        .name = "swsusp",
+        .hibernate_prepare = swsusp_hibernate_prepare,
+        .hibernate_pre_snapshot = swsusp_hibernate_pre_snapshot,
+        .hibernate_post_snapshot = swsusp_hibernate_post_snapshot,
+        .hibernate_post_atomic_restore = swsusp_hibernate_post_atomic_restore,
+        .hibernate_post_atomic_cleanup = swsusp_hibernate_post_atomic_cleanup,
+        .hibernate_pre_create_image = swsusp_hibernate_pre_create_image,
+        .hibernate_post_create_image = swsusp_hibernate_post_create_image,
+        .hibernate_snapshot_test = swsusp_hibernate_snapshot_test,
+        .hibernate_cleanup = swsusp_hibernate_cleanup,
+        .resume_can_resume = swsusp_resume_can_resume,
+        .resume_cleanup = swsusp_resume_cleanup,
+        .load_image_prepare = swsusp_load_image_prepare,
+        .resume_pre_atomic_restore = swsusp_resume_pre_atomic_restore,
+        .resume_post_snapshot_restore = swsusp_resume_post_snapshot_restore,
+        .resume_failed_atomic_restore_cleanup = swsusp_failed_restore_cleanup,
+        .post_context_save = swsusp_post_context_save,
+        .remove_image = swsusp_remove_image,
+        .get_safe_page = get_safe_page,
+};
+
+LIST_HEAD(hibernation_implementations);
+
+struct hibernation_steps *active_steps = &swsusp_hibernation_steps;
+
+void override_hibernation_steps(struct hibernation_steps *steps) {
+        active_steps = steps;
+}
+
+void restore_hibernation_steps(void) {
+        active_steps = &swsusp_hibernation_steps;
+}
+
+void register_hibernation_implementation(struct hibernation_steps *steps) {
+        list_add_tail(&steps->list, &hibernation_implementations);
+}
 
 bool freezer_test_done;
 
@@ -126,7 +185,7 @@ static int hibernation_test(int level) { return 0; }
  * platform_begin - Call platform to start hibernation.
  * @platform_mode: Whether or not to use the platform driver.
  */
-int platform_begin(int platform_mode)
+static int platform_begin(int platform_mode)
 {
 	return (platform_mode && hibernation_ops) ?
 		hibernation_ops->begin(PMSG_FREEZE) : 0;
@@ -136,7 +195,7 @@ int platform_begin(int platform_mode)
  * platform_end - Call platform to finish transition to the working state.
  * @platform_mode: Whether or not to use the platform driver.
  */
-void platform_end(int platform_mode)
+static void platform_end(int platform_mode)
 {
 	if (platform_mode && hibernation_ops)
 		hibernation_ops->end();
@@ -150,7 +209,7 @@ void platform_end(int platform_mode)
  * if so configured, and return an error code if that fails.
  */
 
-int platform_pre_snapshot(int platform_mode)
+static int platform_pre_snapshot(int platform_mode)
 {
 	return (platform_mode && hibernation_ops) ?
 		hibernation_ops->pre_snapshot() : 0;
@@ -165,7 +224,7 @@ int platform_pre_snapshot(int platform_mode)
  *
  * This routine is called on one CPU with interrupts disabled.
  */
-void platform_leave(int platform_mode)
+static void platform_leave(int platform_mode)
 {
 	if (platform_mode && hibernation_ops)
 		hibernation_ops->leave();
@@ -180,7 +239,7 @@ void platform_leave(int platform_mode)
  *
  * This routine must be called after platform_prepare().
  */
-void platform_finish(int platform_mode)
+static void platform_finish(int platform_mode)
 {
 	if (platform_mode && hibernation_ops)
 		hibernation_ops->finish();
@@ -196,7 +255,7 @@ void platform_finish(int platform_mode)
  * If the restore fails after this function has been called,
  * platform_restore_cleanup() must be called.
  */
-int platform_pre_restore(int platform_mode)
+static int platform_pre_restore(int platform_mode)
 {
 	return (platform_mode && hibernation_ops) ?
 		hibernation_ops->pre_restore() : 0;
@@ -213,7 +272,7 @@ int platform_pre_restore(int platform_mode)
  * function must be called too, regardless of the result of
  * platform_pre_restore().
  */
-void platform_restore_cleanup(int platform_mode)
+static void platform_restore_cleanup(int platform_mode)
 {
 	if (platform_mode && hibernation_ops)
 		hibernation_ops->restore_cleanup();
@@ -223,7 +282,7 @@ void platform_restore_cleanup(int platform_mode)
  * platform_recover - Recover from a failure to suspend devices.
  * @platform_mode: Whether or not to use the platform driver.
  */
-void platform_recover(int platform_mode)
+static void platform_recover(int platform_mode)
 {
 	if (platform_mode && hibernation_ops && hibernation_ops->recover)
 		hibernation_ops->recover();
@@ -309,12 +368,13 @@ static int create_image(int platform_mode)
 	/* Restore control flow magically appears here */
 	restore_processor_state();
 	trace_suspend_resume(TPS("machine_suspend"), PM_EVENT_HIBERNATE, false);
-	if (error)
-		pr_err("Error %d creating hibernation image\n", error);
-
-	if (!in_suspend) {
+        if (in_suspend) {
+		if (error)
+			pr_err("Error %d creating hibernation image\n", error);
+        }
+        else {
 		events_check_enabled = false;
-		clear_free_pages();
+		active_steps->hibernate_post_atomic_restore();
 	}
 
 	platform_leave(platform_mode);
@@ -359,7 +419,7 @@ int hibernation_snapshot(int platform_mode)
 		goto Close;
 
 	/* Preallocate image memory before shutting down devices. */
-	error = hibernate_preallocate_memory();
+	error = active_steps->hibernate_pre_create_image();
 	if (error)
 		goto Close;
 
@@ -401,7 +461,7 @@ int hibernation_snapshot(int platform_mode)
 
 	/* We may need to release the preallocated image pages here. */
 	if (error || !in_suspend)
-		swsusp_free();
+		active_steps->hibernate_post_create_image(error);
 
 	msg = in_suspend ? (error ? PMSG_RECOVER : PMSG_THAW) : PMSG_RESTORE;
 	dpm_resume(msg);
@@ -419,7 +479,7 @@ int hibernation_snapshot(int platform_mode)
  Thaw:
 	thaw_kernel_threads();
  Cleanup:
-	swsusp_free();
+	active_steps->hibernate_post_create_image(error);
 	goto Close;
 }
 
@@ -663,181 +723,76 @@ static void power_down(void)
 		cpu_relax();
 }
 
-static int load_image_and_restore(void)
-{
-	int error;
-	unsigned int flags;
+static int swsusp_hibernate_prepare(void) {
+        return 0;
+}
 
-	pm_pr_dbg("Loading hibernation image.\n");
+static int swsusp_hibernate_pre_snapshot(void) {
+	return create_basic_memory_bitmaps();
+}
 
-	lock_device_hotplug();
-	error = create_basic_memory_bitmaps();
-	if (error)
-		goto Unlock;
+static int swsusp_hibernate_post_snapshot(bool *snapshot_test) {
+        unsigned int flags = 0, error;
 
-	error = swsusp_read(&flags);
-	swsusp_close(FMODE_READ);
-	if (!error)
-		hibernation_restore(flags & SF_PLATFORM_MODE);
+        if (hibernation_mode == HIBERNATION_PLATFORM)
+                flags |= SF_PLATFORM_MODE;
+        if (nocompress)
+                flags |= SF_NOCOMPRESS_MODE;
+        else
+                flags |= SF_CRC32_MODE;
 
-	pr_err("Failed to load hibernation image, recovering.\n");
+        pm_pr_dbg("Writing image.\n");
+        error = swsusp_write(flags);
+        swsusp_free();
+        if (!error) {
+                if (hibernation_mode == HIBERNATION_TEST_RESUME)
+                        *snapshot_test = true;
+                else
+                        power_down();
+        }
+
+        return error;
+}
+
+static void swsusp_hibernate_post_atomic_restore() {
+	clear_free_pages();
+}
+
+static void swsusp_hibernate_post_atomic_cleanup(void) {
+	free_basic_memory_bitmaps();
+}
+
+static int swsusp_hibernate_pre_create_image(void) {
+  return hibernate_preallocate_memory();
+}
+
+static void swsusp_hibernate_post_create_image(int error) {
 	swsusp_free();
-	free_basic_memory_bitmaps();
- Unlock:
-	unlock_device_hotplug();
-
-	return error;
 }
 
-/**
- * hibernate - Carry out system hibernation, including saving the image.
- */
-int hibernate(void)
-{
-	int error, nr_calls = 0;
-	bool snapshot_test = false;
+static int swsusp_hibernate_snapshot_test(void) {
+        int error;
 
-	if (test_action_state(TOI_REPLACE_SWSUSP))
-		return try_tuxonice_hibernate();
+        pm_pr_dbg("Checking hibernation image\n");
+        error = swsusp_check();
+        if (!error)
+                error = load_image_and_restore();
 
-	if (!hibernation_available()) {
-		pm_pr_dbg("Hibernation not available.\n");
-		return -EPERM;
-	}
-
-	lock_system_sleep();
-	/* The snapshot device should not be opened while we're running */
-	if (!atomic_add_unless(&snapshot_device_available, -1, 0)) {
-		error = -EBUSY;
-		goto Unlock;
-	}
-
-	pr_info("hibernation entry\n");
-	pm_prepare_console();
-	error = __pm_notifier_call_chain(PM_HIBERNATION_PREPARE, -1, &nr_calls);
-	if (error) {
-		nr_calls--;
-		goto Exit;
-	}
-
-	ksys_sync_helper();
-
-	error = freeze_processes();
-	if (error)
-		goto Exit;
-
-	lock_device_hotplug();
-	/* Allocate memory management structures */
-	error = create_basic_memory_bitmaps();
-	if (error)
-		goto Thaw;
-
-	error = hibernation_snapshot(hibernation_mode == HIBERNATION_PLATFORM);
-	if (error || freezer_test_done)
-		goto Free_bitmaps;
-
-	if (in_suspend) {
-		unsigned int flags = 0;
-
-		if (hibernation_mode == HIBERNATION_PLATFORM)
-			flags |= SF_PLATFORM_MODE;
-		if (nocompress)
-			flags |= SF_NOCOMPRESS_MODE;
-		else
-		        flags |= SF_CRC32_MODE;
-
-		pm_pr_dbg("Writing image.\n");
-		error = swsusp_write(flags);
-		swsusp_free();
-		if (!error) {
-			if (hibernation_mode == HIBERNATION_TEST_RESUME)
-				snapshot_test = true;
-			else
-				power_down();
-		}
-		in_suspend = 0;
-		pm_restore_gfp_mask();
-	} else {
-		pm_pr_dbg("Image restored successfully.\n");
-	}
-
- Free_bitmaps:
-	free_basic_memory_bitmaps();
- Thaw:
-	unlock_device_hotplug();
-	if (snapshot_test) {
-		pm_pr_dbg("Checking hibernation image\n");
-		error = swsusp_check();
-		if (!error)
-			error = load_image_and_restore();
-	}
-	thaw_processes();
-
-	/* Don't bother checking whether freezer_test_done is true */
-	freezer_test_done = false;
- Exit:
-	__pm_notifier_call_chain(PM_POST_HIBERNATION, nr_calls, NULL);
-	pm_restore_console();
-	atomic_inc(&snapshot_device_available);
- Unlock:
-	unlock_system_sleep();
-	pr_info("hibernation exit\n");
-
-	return error;
+        return error;
 }
 
+static void swsusp_hibernate_cleanup() {
+}
 
-/**
- * software_resume - Resume from a saved hibernation image.
- *
- * This routine is called as a late initcall, when all devices have been
- * discovered and initialized already.
- *
- * The image reading code is called to see if there is a hibernation image
- * available for reading.  If that is the case, devices are quiesced and the
- * contents of memory is restored from the saved image.
- *
- * If this is successful, control reappears in the restored target kernel in
- * hibernation_snapshot() which returns to hibernate().  Otherwise, the routine
- * attempts to recover gracefully and make the kernel return to the normal mode
- * of operation.
- */
-int software_resume(void)
-{
-	int error, nr_calls = 0;
-
-	resume_attempted = 1;
-
-	/*
-	 * We can't know (until an image header - if any - is loaded), whether
-	 * we did override swsusp. We therefore ensure that both are tried.
-	 */
-	try_tuxonice_resume();
-
-	/*
-	 * If the user said "noresume".. bail out early.
-	 */
-	if (noresume || !hibernation_available())
-		return 0;
-
-	/*
-	 * name_to_dev_t() below takes a sysfs buffer mutex when sysfs
-	 * is configured into the kernel. Since the regular hibernate
-	 * trigger path is via sysfs which takes a buffer mutex before
-	 * calling hibernate functions (which take system_transition_mutex)
-	 * this can cause lockdep to complain about a possible ABBA deadlock
-	 * which cannot happen since we're in the boot code here and
-	 * sysfs can't be invoked yet. Therefore, we use a subclass
-	 * here to avoid lockdep complaining.
-	 */
-	mutex_lock_nested(&system_transition_mutex, SINGLE_DEPTH_NESTING);
+static int swsusp_resume_can_resume(void) {
+        int error = 0;
 
 	if (swsusp_resume_device)
 		goto Check_image;
 
 	if (!strlen(resume_file)) {
 		error = -ENOENT;
-		goto Unlock;
+		return error;
 	}
 
 	pm_pr_dbg("Checking hibernation image partition %s\n", resume_file);
@@ -877,24 +832,204 @@ int software_resume(void)
 		swsusp_resume_device = name_to_dev_t(resume_file);
 		if (!swsusp_resume_device) {
 			error = -ENODEV;
-			goto Unlock;
 		}
 	}
 
- Check_image:
+Check_image:
 	pm_pr_dbg("Hibernation image partition %d:%d present\n",
 		MAJOR(swsusp_resume_device), MINOR(swsusp_resume_device));
 
 	pm_pr_dbg("Looking for hibernation image.\n");
 	error = swsusp_check();
+
+        return error;
+}
+
+static void swsusp_resume_cleanup(void) {
+	swsusp_close(FMODE_READ);
+}
+
+static int swsusp_load_image_prepare(void) {
+        return create_basic_memory_bitmaps();
+}
+
+static int swsusp_resume_pre_atomic_restore(void *saved_state) {
+	int error = swsusp_read(saved_state);
+	swsusp_close(FMODE_READ);
+
+        return error;
+}
+
+static void swsusp_resume_post_snapshot_restore() {
+}
+
+static void swsusp_failed_restore_cleanup(void) {
+	pr_err("Failed to load hibernation image, recovering.\n");
+	swsusp_free();
+	free_basic_memory_bitmaps();
+}
+
+static void swsusp_remove_image(void) {
+}
+
+static int load_image_and_restore(void)
+{
+	int error;
+	unsigned int flags;
+
+	pm_pr_dbg("Loading hibernation image.\n");
+
+	lock_device_hotplug();
+	error = active_steps->load_image_prepare();
 	if (error)
 		goto Unlock;
+
+	error = active_steps->resume_pre_atomic_restore((void *) &flags);
+	if (!error)
+		hibernation_restore(flags & SF_PLATFORM_MODE);
+
+        active_steps->resume_failed_atomic_restore_cleanup();
+ Unlock:
+	unlock_device_hotplug();
+
+	return error;
+}
+
+/**
+ * hibernate - Carry out system hibernation, including saving the image.
+ */
+int hibernate(void)
+{
+	int error, nr_calls = 0;
+	bool snapshot_test = false;
+
+	if (!hibernation_available()) {
+		pm_pr_dbg("Hibernation not available.\n");
+		return -EPERM;
+	}
+
+        error = active_steps->hibernate_prepare();
+        if (error) {
+                return error;
+        }
+
+	lock_system_sleep();
+	/* The snapshot device should not be opened while we're running */
+	if (!atomic_add_unless(&snapshot_device_available, -1, 0)) {
+		error = -EBUSY;
+		goto Unlock;
+	}
+
+	pr_info("hibernation entry\n");
+	pm_prepare_console();
+	error = __pm_notifier_call_chain(PM_HIBERNATION_PREPARE, -1, &nr_calls);
+	if (error) {
+		nr_calls--;
+		goto Exit;
+	}
+
+	ksys_sync_helper();
+
+	error = freeze_processes();
+	if (error)
+		goto Exit;
+
+	lock_device_hotplug();
+	/* Allocate memory management structures */
+	error = active_steps->hibernate_pre_snapshot();
+	if (error)
+		goto Thaw;
+
+	error = hibernation_snapshot(hibernation_mode == HIBERNATION_PLATFORM);
+	if (error || freezer_test_done)
+		goto Free_bitmaps;
+
+	if (in_suspend) {
+                active_steps->hibernate_post_snapshot(&snapshot_test);
+		in_suspend = 0;
+		pm_restore_gfp_mask();
+	} else {
+		pm_pr_dbg("Image restored successfully.\n");
+                active_steps->resume_post_snapshot_restore();
+	}
+
+ Free_bitmaps:
+	active_steps->hibernate_post_atomic_cleanup();
+ Thaw:
+	unlock_device_hotplug();
+	if (snapshot_test) {
+                error = active_steps->hibernate_snapshot_test();
+	}
+	thaw_processes();
+
+	/* Don't bother checking whether freezer_test_done is true */
+	freezer_test_done = false;
+ Exit:
+	__pm_notifier_call_chain(PM_POST_HIBERNATION, nr_calls, NULL);
+	pm_restore_console();
+	atomic_inc(&snapshot_device_available);
+ Unlock:
+	unlock_system_sleep();
+
+        active_steps->hibernate_cleanup();
+	pr_info("hibernation exit\n");
+
+	return error;
+}
+
+
+/**
+ * software_resume - Resume from a saved hibernation image.
+ *
+ * This routine is called as a late initcall, when all devices have been
+ * discovered and initialized already.
+ *
+ * The image reading code is called to see if there is a hibernation image
+ * available for reading.  If that is the case, devices are quiesced and the
+ * contents of memory is restored from the saved image.
+ *
+ * If this is successful, control reappears in the restored target kernel in
+ * hibernation_snapshot() which returns to hibernate().  Otherwise, the routine
+ * attempts to recover gracefully and make the kernel return to the normal mode
+ * of operation.
+ */
+int _software_resume(void)
+{
+	int error = 0, nr_calls = 0;
+
+	resume_attempted = 1;
+
+	/*
+	 * If the user said "noresume".. bail out early.
+	 */
+	if (!hibernation_available())
+		return 0;
+
+	if (noresume) {
+		active_steps->remove_image();
+		return 0;
+	}
+
+	/*
+	 * name_to_dev_t() below takes a sysfs buffer mutex when sysfs
+	 * is configured into the kernel. Since the regular hibernate
+	 * trigger path is via sysfs which takes a buffer mutex before
+	 * calling hibernate functions (which take system_transition_mutex)
+	 * this can cause lockdep to complain about a possible ABBA deadlock
+	 * which cannot happen since we're in the boot code here and
+	 * sysfs can't be invoked yet. Therefore, we use a subclass
+	 * here to avoid lockdep complaining.
+	 */
+	mutex_lock_nested(&system_transition_mutex, SINGLE_DEPTH_NESTING);
+
+        if (active_steps->resume_can_resume()) {
+                goto Unlock;
+        }
 
 	/* The snapshot device should not be opened while we're running */
 	if (!atomic_add_unless(&snapshot_device_available, -1, 0)) {
 		error = -EBUSY;
-		swsusp_close(FMODE_READ);
-		goto Unlock;
+		goto Cleanup;
 	}
 
 	pr_info("resume from hibernation\n");
@@ -902,28 +1037,74 @@ int software_resume(void)
 	error = __pm_notifier_call_chain(PM_RESTORE_PREPARE, -1, &nr_calls);
 	if (error) {
 		nr_calls--;
-		goto Close_Finish;
+		goto NotifierChainCleanup;
 	}
 
 	pm_pr_dbg("Preparing processes for restore.\n");
 	error = freeze_processes();
 	if (error)
-		goto Close_Finish;
+		goto NotifierChainCleanup;
 	error = load_image_and_restore();
 	thaw_processes();
- Finish:
+NotifierChainCleanup:
 	__pm_notifier_call_chain(PM_POST_RESTORE, nr_calls, NULL);
 	pm_restore_console();
 	pr_info("resume from hibernation failed (%d)\n", error);
 	atomic_inc(&snapshot_device_available);
 	/* For success case, the suspend path will release the lock */
- Unlock:
+Cleanup:
+	active_steps->resume_cleanup();
+Unlock:
 	mutex_unlock(&system_transition_mutex);
 	pm_pr_dbg("Hibernation image not present or could not be loaded.\n");
 	return error;
- Close_Finish:
-	swsusp_close(FMODE_READ);
-	goto Finish;
+}
+
+#ifdef CONFIG_HIBERNATION_IGNORE_LATE_INITCALL
+static int ignore_late_initcall = 1;
+#else
+static int ignore_late_initcall;
+#endif
+
+static int __init hibernation_ignore_late_initcall_setup(char *str)
+{
+  int value;
+
+  if (sscanf(str, "=%d", &value))
+    ignore_late_initcall = value;
+
+  printk(KERN_INFO "Hibernation %signoring late initcall.", value ? "not " : "");
+
+  return 1;
+}
+__setup("hibernation_initramfs_resume_only", hibernation_ignore_late_initcall_setup);
+
+int software_resume(void)
+{
+        struct hibernation_steps *original = active_steps, *implementation;
+
+        if (!hibernation_available()) {
+                pm_pr_dbg("Not trying to resume due to hibernation being disabled.");
+                return 0;
+        }
+
+        if (!software_resume_called) {
+                software_resume_called = 1;
+
+		if (ignore_late_initcall) {
+			printk(KERN_INFO "Hibernation: Ignoring late initcall, as requested.\n");
+			return 0;
+		}
+        }
+
+        list_for_each_entry(implementation, &hibernation_implementations, list) {
+                printk("Attempting to resume via %s", implementation->name);
+                override_hibernation_steps(implementation);
+                _software_resume();
+        }
+
+        active_steps = original;
+        return 0;
 }
 
 late_initcall_sync(software_resume);
@@ -1065,21 +1246,27 @@ static ssize_t resume_store(struct kobject *kobj, struct kobj_attribute *attr,
 	int len = n;
 	char *name;
 
-	if (len && buf[len-1] == '\n')
-		len--;
-	name = kstrndup(buf, len, GFP_KERNEL);
-	if (!name)
-		return -ENOMEM;
+	// Modified to allow:
+	// echo > /sys/power/resume to trigger resume.
+        // This will use a commandline provided resume= and let TOI scan.
+        if (len > 1) {
+		if (buf[len-1] == '\n')
+			len--;
+		name = kstrndup(buf, len, GFP_KERNEL);
+		if (!name)
+			return -ENOMEM;
 
-	res = name_to_dev_t(name);
-	kfree(name);
-	if (!res)
-		return -EINVAL;
+		res = name_to_dev_t(name);
+		kfree(name);
+		if (!res)
+			return -EINVAL;
 
-	lock_system_sleep();
-	swsusp_resume_device = res;
-	unlock_system_sleep();
-	pm_pr_dbg("Configured resume from disk to %u\n", swsusp_resume_device);
+		lock_system_sleep();
+		swsusp_resume_device = res;
+		unlock_system_sleep();
+		pm_pr_dbg("Configured resume from disk to %u\n", swsusp_resume_device);
+	}
+
 	noresume = 0;
 	software_resume();
 	return n;
@@ -1170,6 +1357,7 @@ static const struct attribute_group attr_group = {
 
 static int __init pm_disk_init(void)
 {
+	register_hibernation_implementation(&swsusp_hibernation_steps);
 	return sysfs_create_group(power_kobj, &attr_group);
 }
 
