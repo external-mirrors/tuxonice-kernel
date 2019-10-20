@@ -216,7 +216,7 @@ int relocate_restore_code(void)
 	pmd_t *pmd;
 	pte_t *pte;
 
-	relocated_restore_code = get_safe_page(GFP_ATOMIC);
+	relocated_restore_code = (long unsigned int) active_steps->get_safe_page(GFP_ATOMIC);
 	if (!relocated_restore_code)
 		return -ENOMEM;
 

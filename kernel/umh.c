@@ -503,7 +503,7 @@ int fork_usermode_blob(void *data, size_t len, struct umh_info *info)
 	loff_t pos = 0;
 	int err;
 
-	file = shmem_kernel_file_setup("", len, 0);
+	file = shmem_kernel_file_setup("", len, 0, 1);
 	if (IS_ERR(file))
 		return PTR_ERR(file);
 

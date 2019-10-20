@@ -52,16 +52,16 @@ static int set_up_temporary_text_mapping(pgd_t *pgd)
 	 */
 
 	if (pgtable_l5_enabled()) {
-		p4d = (p4d_t *)get_safe_page(GFP_ATOMIC);
+		p4d = (p4d_t *)active_steps->get_safe_page(GFP_ATOMIC);
 		if (!p4d)
 			return -ENOMEM;
 	}
 
-	pud = (pud_t *)get_safe_page(GFP_ATOMIC);
+	pud = (pud_t *)active_steps->get_safe_page(GFP_ATOMIC);
 	if (!pud)
 		return -ENOMEM;
 
-	pmd = (pmd_t *)get_safe_page(GFP_ATOMIC);
+	pmd = (pmd_t *)active_steps->get_safe_page(GFP_ATOMIC);
 	if (!pmd)
 		return -ENOMEM;
 
@@ -86,7 +86,7 @@ static int set_up_temporary_text_mapping(pgd_t *pgd)
 
 static void *alloc_pgt_page(void *context)
 {
-	return (void *)get_safe_page(GFP_ATOMIC);
+	return (void *)active_steps->get_safe_page(GFP_ATOMIC);
 }
 
 static int set_up_temporary_mappings(void)
@@ -101,7 +101,7 @@ static int set_up_temporary_mappings(void)
 	int result;
 	int i;
 
-	pgd = (pgd_t *)get_safe_page(GFP_ATOMIC);
+	pgd = (pgd_t *)active_steps->get_safe_page(GFP_ATOMIC);
 	if (!pgd)
 		return -ENOMEM;
 

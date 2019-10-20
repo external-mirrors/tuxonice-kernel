@@ -1,0 +1,11 @@
+--- kernel/power/tuxonice_dedup.c
++++ kernel/power/tuxonice_dedup.c
+@@ -27,7 +27,7 @@ static struct toi_module_ops *next_driver;
+ static struct kmem_cache *dedup_slot_cache;
+ static unsigned int toi_expected_savings;
+ 
+-#define DEDUP_SLOTS_HASH_BITS 10
++#define DEDUP_SLOTS_HASH_BITS 24
+ static DEFINE_HASHTABLE(dedup_slots_hash, DEDUP_SLOTS_HASH_BITS);
+ 
+ static DEFINE_MUTEX(stats_lock);
