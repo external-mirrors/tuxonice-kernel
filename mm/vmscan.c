@@ -2699,7 +2699,7 @@ static inline bool should_continue_reclaim(struct pglist_data *pgdat,
 	unsigned long inactive_lru_pages;
 	int z;
 
-	if (nr_reclaimed && nr_scanned && sc->nr_to_reclaim >= sc->nr_reclaimed)
+	if (nr_reclaimed && sc->nr_scanned && sc->nr_to_reclaim >= sc->nr_reclaimed)
 		return true;
 
 	/* If not in reclaim/compaction mode, stop */
