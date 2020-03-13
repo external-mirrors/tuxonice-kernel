@@ -1180,12 +1180,12 @@ void clear_free_pages(void)
 		return;
 
 	memory_bm_position_reset(bm);
-	pfn = memory_bm_next_pfn(bm);
+	pfn = memory_bm_next_pfn(bm, 0);
 	while (pfn != BM_END_OF_MAP) {
 		if (pfn_valid(pfn))
 			clear_highpage(pfn_to_page(pfn));
 
-		pfn = memory_bm_next_pfn(bm);
+		pfn = memory_bm_next_pfn(bm, 0);
 	}
 	memory_bm_position_reset(bm);
 	pr_info("free pages cleared after restore\n");
