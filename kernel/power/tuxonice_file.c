@@ -67,13 +67,14 @@ static int has_contiguous_blocks(struct toi_bdev_info *dev_info, int page_num)
   sector_t last = 0;
 
   for (j = 0; j < dev_info->blocks_per_page; j++) {
-    sector_t this = bmap(target_inode,
-        page_num * dev_info->blocks_per_page + j);
+    sector_t block = 
+        page_num * dev_info->blocks_per_page + j;
+    int result = bmap(target_inode, &block);
 
-    if (!this || (last && (last + 1) != this))
+    if (result || (!result && !block) || (last && (last + 1) != block))
       break;
 
-    last = this;
+    last = block;
   }
 
   return j == dev_info->blocks_per_page;
@@ -309,7 +310,11 @@ static int get_main_pool_phys_params(struct toi_bdev_info *chain)
     if (pages_mapped == 1)
       continue;
 
-    new_sector = bmap(target_inode, (i * chain->blocks_per_page));
+    new_sector = i * chain->blocks_per_page;
+    result = bmap(target_inode, &new_sector);
+    if (result || (!result && !new_sector)) {
+      return result;
+    }
 
     /*
      * I'd love to be able to fill in holes and resize
@@ -415,8 +420,12 @@ static void test_toi_file_target(void)
     goto out;
 
 
-  sector = bmap(target_inode, sig_page_index *
-      file_chain->blocks_per_page) << file_chain->bmap_shift;
+  sector = (sig_page_index * file_chain->blocks_per_page) <<
+    file_chain->bmap_shift;
+  result = bmap(target_inode, &sector);
+  if (result || (!result && !sector)) {
+    goto out;
+  }
 
   /* Use the uuid, or the dev_t if that fails */
   fs_info = fs_info_from_block_dev(toi_file_target_bdev);

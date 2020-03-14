@@ -128,7 +128,7 @@ static void pageset2_full(void)
       if (!zone_page_state(zone, NR_LRU_BASE + i))
         continue;
 
-      list_for_each_entry_safe(page, next, &zone->zone_pgdat->lruvec.lists[i], lru) {
+      list_for_each_entry_safe(page, next, &zone->zone_pgdat->__lruvec.lists[i], lru) {
         struct address_space *mapping;
 
         mapping = page_mapping(page);
