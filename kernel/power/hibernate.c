@@ -886,7 +886,7 @@ static int load_image_and_restore(void)
 
 	error = active_steps->resume_pre_atomic_restore((void *) &flags);
 	if (!error)
-		hibernation_restore(flags & SF_PLATFORM_MODE);
+		error = hibernation_restore(flags & SF_PLATFORM_MODE);
 
         active_steps->resume_failed_atomic_restore_cleanup();
  Unlock:
