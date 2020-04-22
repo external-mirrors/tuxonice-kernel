@@ -779,7 +779,7 @@ zone_found:
 	 * pfn falls into the current node then we do not need to walk
 	 * the tree.
 	 */
-	node = bm->cur.node;
+	node = bm->cur[index].node;
 	if (zone == bm->cur[index].zone &&
 	    ((pfn - zone->start_pfn) & ~BM_BLOCK_MASK) == bm->cur[index].node_pfn)
 		goto node_found;
@@ -1186,12 +1186,12 @@ void clear_free_pages(void)
 
 	if (IS_ENABLED(CONFIG_PAGE_POISONING_ZERO) || want_init_on_free()) {
 		memory_bm_position_reset(bm);
-		pfn = memory_bm_next_pfn(bm);
+		pfn = memory_bm_next_pfn(bm, 0);
 		while (pfn != BM_END_OF_MAP) {
 			if (pfn_valid(pfn))
 				clear_highpage(pfn_to_page(pfn));
 
-			pfn = memory_bm_next_pfn(bm);
+			pfn = memory_bm_next_pfn(bm, 0);
 		}
 		memory_bm_position_reset(bm);
 		pr_info("free pages cleared after restore\n");

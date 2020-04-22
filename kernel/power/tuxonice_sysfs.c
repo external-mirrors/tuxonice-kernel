@@ -22,8 +22,6 @@ static int toi_sysfs_initialised;
 
 static void toi_initialise_sysfs(void);
 
-static struct toi_sysfs_data sysfs_params[];
-
 #define to_sysfs_data(_attr) container_of(_attr, struct toi_sysfs_data, attr)
 
 static ssize_t toi_attr_show(struct kobject *kobj, struct attribute *attr,
