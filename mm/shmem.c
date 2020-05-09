@@ -2884,7 +2884,7 @@ shmem_mknod(struct inode *dir, struct dentry *dentry, umode_t mode, dev_t dev)
 	struct inode *inode;
 	int error = -ENOSPC;
 
-	inode = shmem_get_inode(dir->i_sb, dir, mode, dev, VM_NORESERVE, 0);
+	inode = shmem_get_inode(dir->i_sb, dir, mode, dev, VM_NORESERVE, 1);
 	if (inode) {
 		error = simple_acl_create(dir, inode);
 		if (error)
@@ -2913,7 +2913,7 @@ shmem_tmpfile(struct inode *dir, struct dentry *dentry, umode_t mode)
 	struct inode *inode;
 	int error = -ENOSPC;
 
-	inode = shmem_get_inode(dir->i_sb, dir, mode, 0, VM_NORESERVE, 0);
+	inode = shmem_get_inode(dir->i_sb, dir, mode, 0, VM_NORESERVE, 1);
 	if (inode) {
 		error = security_inode_init_security(inode, dir,
 						     NULL,
@@ -3109,7 +3109,7 @@ static int shmem_symlink(struct inode *dir, struct dentry *dentry, const char *s
 		return -ENAMETOOLONG;
 
 	inode = shmem_get_inode(dir->i_sb, dir, S_IFLNK | 0777, 0,
-				VM_NORESERVE, 0);
+				VM_NORESERVE, 1);
 	if (!inode)
 		return -ENOSPC;
 
@@ -3684,7 +3684,7 @@ static int shmem_fill_super(struct super_block *sb, struct fs_context *fc)
 #endif
 	uuid_gen(&sb->s_uuid);
 
-	inode = shmem_get_inode(sb, NULL, S_IFDIR | sbinfo->mode, 0, VM_NORESERVE, 0);
+	inode = shmem_get_inode(sb, NULL, S_IFDIR | sbinfo->mode, 0, VM_NORESERVE, 1);
 	if (!inode)
 		goto failed;
 	inode->i_uid = sbinfo->uid;
@@ -4173,7 +4173,7 @@ int shmem_zero_setup(struct vm_area_struct *vma)
 	 * accessible to the user through its mapping, use S_PRIVATE flag to
 	 * bypass file security, in the same way as shmem_kernel_file_setup().
 	 */
-	file = shmem_kernel_file_setup("dev/zero", size, vma->vm_flags, 0);
+	file = shmem_kernel_file_setup("dev/zero", size, vma->vm_flags, 1);
 	if (IS_ERR(file))
 		return PTR_ERR(file);
 
