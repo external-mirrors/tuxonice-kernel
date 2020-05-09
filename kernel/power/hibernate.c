@@ -1041,11 +1041,17 @@ int _software_resume(void)
 	}
 
 	pm_pr_dbg("Preparing processes for hibernation restore.\n");
-	error = freeze_processes();
-	if (error)
-		goto NotifierChainCleanup;
-	error = load_image_and_restore();
-	thaw_processes();
+        error = freeze_processes();
+        if (error)
+                goto NotifierChainCleanup;
+        error = freeze_kernel_threads();
+        if (error) {
+                thaw_processes();
+                goto NotifierChainCleanup;
+        }
+
+        error = load_image_and_restore();
+        thaw_processes();
 NotifierChainCleanup:
 	__pm_notifier_call_chain(PM_POST_RESTORE, nr_calls, NULL);
 	pm_restore_console();
